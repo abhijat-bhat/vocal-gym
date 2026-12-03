@@ -164,8 +164,8 @@ export function mount(root, meta) {
     if (!alive) return;
     reread(); drawNow();
     const go = $('#s-go', root); go.textContent = 'Start singing'; delete go.dataset.playing;
-    const sung = frames.filter(f => !Number.isNaN(f.c)).length * 0.01;
-    $('#s-cap', root).textContent = sung > 1 ? 'Stopped after ' + Math.round((performance.now() - startedAt) / 1000) + ' seconds. The last page stays until you start again.' : 'Nothing was heard. Check that the right microphone is chosen, and sing a little louder.';
+    const sung = frames.filter(f => !Number.isNaN(f.c)).length * 0.01;   // seconds of voice heard (frames are 10 ms)
+    $('#s-cap', root).textContent = sung >= 0.3 || heard.length ? 'Stopped after ' + Math.round((performance.now() - startedAt) / 1000) + ' seconds. The last page stays until you start again.' : 'Nothing was heard. Check that the right microphone is chosen, and sing a little louder.';
   }
   $('#s-go', root).onclick = () => { if (running) finish(); else { stopAudio(); start(); } };
   const onResize = () => drawNow();

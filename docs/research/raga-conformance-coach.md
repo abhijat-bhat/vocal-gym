@@ -13,7 +13,7 @@ Written 3 December 2026. The set first had Dheerasankarabharanam and Kamavardhin
 3. **No dataset has labelled raga mistakes in these four ragas.** The only public mistake-labelled singing set (M3, [P7]) is Hindustani-style beginner imitation, not alapana. But most hard errors sound like a neighbouring raga, and the data has professionals singing those neighbours. So the model learns from **correct singing of the chosen raga and its neighbours**, with synthetic edits only for the gaps, and **you sing a small set of deliberate mistakes only to test it** (section 7.0).
 4. **Correct professional singing is available, and openly licensed.** The CompMusic Raga Recognition dataset has **12 concert recordings in each of the four ragas**, and 12 in each of their allied ragas, with pitch contours and tonic, under CC BY 4.0 (checked in its own files, section 5.1). That is 48 recordings, about 12 hours of voiced pitch, without needing the restricted audio.
 5. **The four ragas cover every swara variant a beginner confuses.** Mohanam's five swaras are all in Kalyani (Kalyani adds M2 and N3); Kharaharapriya and Kalyani differ in G, M and N; Mayamalavagowla differs from Kalyani in R, M and D and from Kharaharapriya in R, G, D and N. Each of the four also has a contrast raga in the data one swara away: Mayamalavagowla–Kamavardhini (M), Kalyani–Sankarabharanam (M), Kharaharapriya–Harikambhoji (G). Most hard errors are a swara one semitone from where the raga places it, or a varjya swara in Mohanam.
-6. **Recommended system (section 7.1):** a pretrained pitch tracker (benchmark RMVPE, FTANet-Carnatic and PESTO on your voice) and cents above Sa, then two views of the contour. Held notes are read as swaras and checked by rules from `data/raga-profiles.json` and the measured intonation of each raga. Everything in movement is judged, without transcribing it, by a raga contrast model (the pretrained Carnatic encoder RISE, fine-tuned) that flags a moment when a neighbouring raga explains it better than the chosen one, and names that raga. A full Melodyne-style transcription is not used to judge, because swaras sung in gamaka cannot be labelled reliably enough (section 7.0). Everything trains on pitch sequences, so a Colab T4 is more than enough.
+6. **Recommended system (section 7.1), as tested (section 10):** pitch in cents above Sa, then two views of the contour. Held notes are read as swaras and checked by rules from `data/raga-profiles.json` and each raga's measured intonation (built; it flags professionals 0.1–0.3 times a minute). Everything in movement is judged, without transcribing it, by a raga contrast model that flags a moment when a neighbouring raga explains it better than the chosen one, and names that raga: a small temporal CNN trained on correct singing of 17 ragas with outlier exposure, which names the raga of 98% of held-out recordings. The pretrained RISE encoder was tried and dropped. In the app, the pitch tracker is YIN, dependency-free, as accurate as the neural trackers on held notes when the drone is in earphones; RMVPE is used for research. Everything trains on a laptop CPU; no GPU is needed for the chosen models.
 7. **Your recordings are needed**, mainly for (a) your correct singing, so your own gamakas are not flagged, (b) the pitch-tracker benchmark on your voice, and (c) a small test set of real mistakes. The recording protocol is in section 8.
 
 ---
@@ -70,6 +70,8 @@ A Carnatic contour crosses neighbouring swarasthanas all the time without any mi
 There is no published head-to-head on Carnatic singing for these models. One community table puts RMVPE ahead of PESTO and CREPE, but on speech (PTDB-TUG), so it does not settle the question [T5].
 
 **Recommendation.** Benchmark FTANet-Carnatic, RMVPE and PESTO on (a) the test split of Saraga-Carnatic-Melody-Synth (5 artists, about 390 minutes, exact pitch by construction [D2]) and (b) ten minutes of your own singing. Use a hop of 10 ms or less: gamakas are fast, and ornamental detail is typically under 400 ms [P13]. Do not fine-tune at first. If your voice needs it later, copy the SCMS method: resynthesise your recordings on their own extracted pitch with a harmonic model, which gives audio whose pitch is known exactly, then fine-tune on it [P1].
+
+**Result (section 10.4).** The benchmark ran on the Melody Synth test artists, with RMVPE, PESTO, CREPE tiny, SwiftF0 and YIN (FTANet-Carnatic, which runs through compIAM on TensorFlow, was not run and is left for later). RMVPE is the most accurate in every condition. YIN, which a browser can run with no library, matches it on held notes when the drone is kept out of the microphone, and fails when it is not.
 
 ---
 
@@ -179,7 +181,7 @@ Only where the transcription is reliable. Melodyne cuts a contour into notes, ea
 - The best automatic svara labelling of gamaka-laden singing needs annotated training data and context: a context-aware model reached a svara F1 of 84.9% on 2,077 expert annotations of two Bhairavi performances, up from 78.3% without context [P28]. One wrong label in six would flood a learner with false flags if every label were judged.
 - Our baseline shows the same thing from the other side (section 9.1): judged on held notes, the rules almost never flag professionals (0.10 to 0.32 a minute), but they miss swaras sung in movement (Kalyani's M2 is held for 22 seconds in 221 minutes) and they misread a gamaka that pauses at a neighbouring position (Kharaharapriya's G2).
 
-So the system keeps **two representations**: swaras only for held notes (where a "Melodyne blob" is trustworthy and the rules are explainable), and **the continuous contour** for everything in movement, judged by a learned model that never has to name each swara. A pretrained Carnatic encoder exists for exactly this: RISE, a raga-independent svara encoder trained contrastively on unannotated Carnatic pitch contours (MIT licence, weights released) [P29][T6]. Fine-tuned for svara labels it improves F1 on all seven ragas of the Carnatic Varnam set, and for phrase retrieval it reaches a mean average precision of 69.78% [P28][P29]. Generative models of the contour itself also exist (GaMaDHaNi, Hindustani, about 120 hours [P30]), and are a later option for richer likelihoods.
+So the system keeps **two representations**: swaras only for held notes (where a "Melodyne blob" is trustworthy and the rules are explainable), and **the continuous contour** for everything in movement, judged by a learned model that never has to name each swara. A pretrained Carnatic encoder exists for exactly this: RISE, a raga-independent svara encoder trained contrastively on unannotated Carnatic pitch contours (MIT licence, weights released) [P29][T6]. Fine-tuned for svara labels it improves F1 on all seven ragas of the Carnatic Varnam set, and for phrase retrieval it reaches a mean average precision of 69.78% [P28][P29]. Generative models of the contour itself also exist (GaMaDHaNi, Hindustani, about 120 hours [P30]), and are a later option for richer likelihoods. (Tried, and dropped: in this task it did worse than a small model given swara position directly; section 10.3.)
 
 ### 7.1 The final design
 
@@ -195,11 +197,13 @@ the same contour is drawn for the singer on the swara grid (the "Melodyne" view)
 
 **A. Rules and intonation on held notes** (built; section 9). A held segment within 35 cents of a position the raga does not have is a hard flag; held swaras are compared with the raga's measured positions and spreads (section 9.2) for intonation; the profiles' soft rules (a long plain hold on R, G or D in Mayamalavagowla, a long P in Kalyani) are soft flags. Explainable, and nearly silent on correct singing.
 
-**B. Raga contrast model on the continuous contour** (next). The RISE encoder, or a small TCN if RISE does not transfer, over 2–4 s windows of cents above Sa, with a head that scores each window for the 17 ragas in the data. For the chosen raga *r* and each neighbour *n*, the flag score is the log ratio log p(n | window) − log p(r | window). A window that every raga explains equally (one without M, say, for Kalyani against Sankarabharanam) scores zero, so nothing is flagged; a window whose M only Sankarabharanam explains scores high, and the flag names Sankarabharanam and the M. Training:
+**B. Raga contrast model on the continuous contour** (tested, section 10). A small temporal CNN (TCN) over 3 s windows of cents above Sa, with swara position given explicitly, with a head that scores each window for the 17 ragas in the data. For the chosen raga *r* and each neighbour *n*, the flag score is the log ratio log p(n | window) − log p(r | window). A window that every raga explains equally (one without M, say, for Kalyani against Sankarabharanam) scores zero, so nothing is flagged; a window whose M only Sankarabharanam explains scores high, and the flag names Sankarabharanam and the M. Training:
 
-- **Correct singing of all 17 ragas** from CompMusic, labelled only by recording (no per-window labels needed), with recordings held out by artist.
+- **Correct singing of all 17 ragas** from CompMusic, labelled only by recording (no per-window labels needed), cross-validated with whole recordings held out.
 - **Outlier exposure from synthetic edits**, for the gaps: a held or passing swara moved to its unused neighbour (keeping its gamaka shape), held notes detuned by 20 to 60 cents. Used as extra training, never as the only source, because of [P22].
 - **Your correct singing**, so that your own gamakas count as correct.
+
+The pretrained RISE encoder [P29], first planned here, was tried frozen and fine-tuned twice on a Colab T4, and dropped: it encodes a svara's shape independently of the raga, models given swara position directly named the raga as well or better at a fraction of the cost, and none of the RISE variants caught more than 14% of wrong swaras in movement (section 10.3).
 
 **C. A novelty score**: how unexpected a window is under the chosen raga's model alone. It never flags by itself, because an alapana is meant to be new; it only raises the confidence of a flag from A or B.
 
@@ -212,14 +216,14 @@ All of this works on cents above Sa, so it is the same for any Sa (section 4).
 | Need | Hugging Face piece |
 | --- | --- |
 | Pitch model weights | RMVPE and CREPE weights on the Hub [T5]; `compiam` for FTANet-Carnatic |
-| Contour encoder | RISE `encoder.pth` (MIT) [T6], mirrored to a private Hub model repo with its licence and citation, then fine-tuned |
+| Contour encoder | RISE `encoder.pth` (MIT) [T6], fine-tuned on a Colab T4 by `research/conformance/colab_finetune_rise.ipynb`; tried and dropped (section 10.3) |
 | Your recordings | A **private** dataset repo (`datasets` with the `Audio` feature), versioned, with labels as a sidecar column |
 | Training | PyTorch with `accelerate` (fp16 on the T4); push checkpoints to a private model repo after each epoch, so a dropped Colab session loses nothing |
 | Optional audio embeddings | `m-a-p/MERT-v1-95M` via `transformers`, for the later gamaka-style class only; not needed for classes 1–4 |
 | Demo for a teacher | A private Gradio Space |
 | Into Vocal Gym | Export the contrast model to ONNX and run it in the browser with `onnxruntime-web`, so recordings stay on the device, as with Voice Check |
 
-Compute is not the constraint. Pitch extraction is a one-off pass over the audio, cached as small `.npy` files; the RISE encoder is about 37 MB of weights, and fine-tuning it (or training a small TCN of about 10⁵ parameters instead) on cached contour windows takes minutes to an hour on a T4. Only optional fine-tuning of RMVPE, or MERT embeddings, needs the GPU in earnest, and both fit in 16 GB with fp16.
+Compute is not the constraint. Pitch extraction is a one-off pass over the audio, cached as small `.npy` files. The chosen models (the TCN, about 10⁵ parameters, and the histogram model) train on cached contour windows on a laptop CPU: about 21 minutes a fold for the TCN with outlier exposure (85 minutes for four folds, sharing the CPU), under a minute in all for the histogram. Only RISE (9.2 million parameters) needed the T4: 43 minutes for four folds at 8 epochs, 39 minutes for one fold at 25.
 
 ### 7.3 Evaluation
 
@@ -232,10 +236,11 @@ Compute is not the constraint. Pitch extraction is a one-off pass over the audio
 ### 7.4 Milestones
 
 1. **Before any recording** (done, 3 December 2026; section 9): download the CompMusic features, extract the four ragas and their allied ragas, build the cents-and-segments pipeline and the rule detector, and measure its false alarms on professional singing.
-2. **The raga contrast model on CompMusic alone** (no recordings needed): fine-tune RISE on the 17 ragas, then run the tests at the end of section 7.1 (held-out recordings, the three single-swara pairs, spliced phrases).
-3. **First batch of your recordings (Mohanam first:** its varjya errors are the easiest to label): benchmark the pitch trackers on your voice; run the rules and the contrast model on your correct singing (false alarms) and your deliberate mistakes (detection).
-4. **Synthetic edits for the gaps** and the novelty score, if the tests show they are needed.
-5. **Into the app** (ONNX), and a teacher's review of a sample of flags, which also gives a tolerance profile per teacher [P7].
+2. **The raga contrast model on CompMusic alone** (done, 3 December 2026; section 10): five models, with and without outlier exposure, tested on the single-swara pairs and on swaras warped in movement. The TCN with outlier exposure is chosen; RISE is dropped.
+3. **The pitch trackers** (done, 3 December 2026; section 10.4), and **Sing and see** in the app with YIN and the held-note rule.
+4. **Without recordings, still to do:** a detector for each pair, and the chosen models trained on all windows and saved (`contrast.py --final`).
+5. **First batch of your recordings (Mohanam first:** its varjya errors are the easiest to label): the pitch trackers on your voice; the rules and the contrast model on your correct singing (false alarms) and your deliberate mistakes (detection).
+6. **Into the app** (the contrast model as ONNX), and a teacher's review of a sample of flags, which also gives a tolerance profile per teacher [P7].
 
 ---
 
@@ -363,13 +368,88 @@ Duration-weighted median of held segments, in cents from the 12-tone position, w
 
 ### 9.3 Next
 
-- The rules are the explainable first layer: minimum hold 0.15 s, a 35-cent margin, the per-raga positions above for intonation, and the Kalyani P check as a soft flag.
-- The raga contrast model (section 7.1, B) comes next, tested first on M1 against M2 in movement (Kalyani against Sankarabharanam, Mayamalavagowla against Kamavardhini), then on G2 against G3 in Kharaharapriya's gamaka (against Harikambhoji).
+- The rules are the explainable first layer: minimum hold 0.15 s, a 35-cent margin, the per-raga positions above for intonation, and the Kalyani P check as a soft flag. They are in the engine (`src/engine/pitch-track.js`, `readHeld`) and in the app (Sing and see).
+- The raga contrast model for what the rules cannot see is tested in section 10.
 - Kharaharapriya's profile should get sourced phrases and gamaka notes before the drift model is built, because its janyas are only separable at phrase level.
 
 ---
 
-## 10. Risks and open questions
+## 10. Second results: the learned contrast model, and the pitch trackers
+
+Run on 3 December 2026, with no recordings of a learner: everything here is on professional concert data and on edits made to it. Code and steps: `research/conformance/` (its README, sections 5 and 6); results in `research/conformance/out/contrast2/` and `out/colab/` (not in git).
+
+### 10.1 Set-up
+
+- **Windows.** Every one of the 204 CompMusic recordings (17 ragas × 12) cut into 3 s windows of cents above its own tonic, at a 10 ms hop, kept when at least half voiced: 56,583 windows.
+- **Cross-validation.** Four folds by whole recording (3 of each raga's 12 per fold), so every window is scored by a model that never heard that performance. The fine-tuned RISE with the stronger recipe, and a matching set of local models, were also run on fold 1 alone.
+- **Models.** `hist`: a pitch-class histogram (20-cent bins) and logistic regression. `pos`: a small head on explicit swara position (cents in octaves, and the position in the octave and in the semitone as sine and cosine), averaged over 160 ms. `rise`: frozen RISE [P29] with the same position channels. `tcn`: a dilated CNN (5 layers, 64 channels) trained from scratch on the position channels, frame by frame. `riseft`: RISE fine-tuned end to end on a Colab T4. `+oe` is outlier exposure [P24]: warped windows of each chosen raga added to training, labelled as its neighbour (training recordings only).
+- **When a swara is "sung".** A held note of 80 ms or more, or a turning point of the contour, inside the swara's region. A first version counted any 0.2 s spent in the region, which mostly caught glides from G to P passing through M; warping those changes a glide's speed, not a swara, so that test overstated the mistakes and was replaced.
+- **Tests.** For each chosen raga *r* and its single-swara neighbour *n*, the flag score is log p(n | window) − log p(r | window). *Neighbour*: windows of *n* that sing the differing swara, against all correct windows of *r* (a professional singing "*r* with the wrong swara"). *In movement*: held-out windows of *r* that sing the swara without ever holding it 0.15 s (so the held-note rule cannot judge them), warped to the neighbour's position with the gamaka shape kept (for Kalyani, G3 and P stay where they are and 600 cents moves to 500). Detection is read at the threshold that flags 2% of correct windows, about 0.4 flags a minute of singing.
+
+### 10.2 Results
+
+All four folds. Ragas in the order Kalyani, Mayamalavagowla, Kharaharapriya, Mohanam (the in-movement test has no warp for Mohanam). Accuracy is among 17 ragas, on held-out recordings; a recording's raga is the one with the highest summed score over its windows.
+
+| Model | Windows | Recordings | Neighbour: AUC | Neighbour: caught at 2% | In movement: AUC | In movement: caught at 2% |
+| --- | --- | --- | --- | --- | --- | --- |
+| hist | 38% | 86% | 0.86 / 0.96 / 0.91 / 0.90 | 32 / 45 / 44 / 41% | 0.57 / 0.92 / 0.61 | 3 / 43 / 3% |
+| pos | 38% | 93% | 0.87 / 0.90 / 0.89 / 0.92 | 34 / 23 / 41 / 50% | 0.51 / 0.56 / 0.58 | 2 / 3 / 4% |
+| rise (frozen, with position) | 34% | 89% | 0.84 / 0.88 / 0.87 / 0.90 | 25 / 16 / 35 / 46% | 0.51 / 0.55 / 0.58 | 2 / 3 / 3% |
+| riseft (8 epochs, Colab) | 24% | 82% | 0.79 / 0.78 / 0.81 / 0.83 | 23 / 8 / 20 / 33% | 0.52 / 0.55 / 0.58 | 3 / 4 / 5% |
+| hist+oe | 36% | 83% | 0.82 / 0.95 / 0.86 / 0.90 | 27 / 49 / 40 / 41% | 0.70 / 0.94 / 0.79 | 13 / 66 / 19% |
+| pos+oe | 37% | 92% | 0.83 / 0.89 / 0.85 / 0.92 | 29 / 28 / 39 / 50% | 0.57 / 0.68 / 0.62 | 4 / 10 / 5% |
+| **tcn+oe** | **52%** | **98%** | **0.90 / 0.97 / 0.91 / 0.96** | **51 / 71 / 52 / 70%** | 0.74 / 0.92 / 0.76 | 20 / 58 / 15% |
+
+Fold 1 only, to compare with RISE fine-tuned by the stronger recipe (25 epochs, the encoder at half the head's rate, its pitch channel spread over ±2,400 cents instead of ±4,200, with outlier exposure):
+
+| Model (fold 1) | Windows | Recordings | Neighbour: caught at 2% | In movement: AUC | In movement: caught at 2% |
+| --- | --- | --- | --- | --- | --- |
+| riseft, stronger recipe, +oe | 36% | 90% | 37 / 38 / 40 / 52% | 0.59 / 0.67 / 0.59 | 3 / 14 / 5% |
+| hist+oe | 38% | 82% | 41 / 69 / 44 / 45% | 0.74 / 0.96 / 0.80 | 19 / 78 / 20% |
+| pos+oe | 38% | 90% | 39 / 61 / 45 / 57% | 0.58 / 0.70 / 0.61 | 3 / 13 / 6% |
+| **tcn+oe** | **54%** | **96%** | **57 / 78 / 54 / 82%** | 0.77 / 0.94 / 0.79 | **24** / 63 / 18% |
+
+### 10.3 What this shows
+
+- **Outlier exposure is the largest single gain.** Showing the model warped examples of the mistake lifts detection in movement for the histogram from 3 / 43 / 3% to 13 / 66 / 19%, and makes the TCN the best model overall. It is the "show it some outliers" result of [P24], here with outliers made from correct professional singing.
+- **The TCN with outlier exposure is the model to carry forward.** It names the raga of 98% of held-out recordings, and catches 51–71% of a neighbour raga's windows that sing the differing swara, at 2% false flags. The histogram with outlier exposure is its simple, explainable backup: weaker at telling ragas apart, as good or better on wrong swaras in movement.
+- **A wrong swara sung only in passing is still the hard case** for Kalyani and Kharaharapriya: 13–20% caught at 2% false flags. Mayamalavagowla's is easier (58–78%), because its M is a plain note even when brief. A 3 s window over 17 ragas dilutes the evidence of one fleeting swara; a detector for each pair, and real examples of the mistake from a learner (section 8), are the next steps.
+- **RISE does not suit this task.** Its frozen embedding names the raga of 9.5% of windows in a linear probe (chance is 5.9%), against 41% for the histogram on the same windows: it is built to encode a svara's shape independently of the raga [P29], and its input scaling makes a 100-cent difference about 1% of the range. Fine-tuned for 8 epochs it under-trained (training loss about 2.14 and still falling, against 1.6–1.8 for the small heads), so a stronger recipe was tried; it reaches 90% of recordings on fold 1 but still catches only 3–14% of wrong swaras in movement, against 15–78% for the TCN and the histogram. RISE has had a fair trial and is dropped; no GPU is needed for the models chosen.
+
+### 10.4 The pitch trackers
+
+Saraga-Carnatic-Melody-Synth [D2], 60 excerpts of 30 s from its five test artists, with exactly known pitch, in three conditions: *mixture*, as published (resynthesised voice with its concert accompaniment); *clean*, a synthetic solo voice on the same pitch over a synthetic tanpura 10 dB below it (a drone reaching the microphone from a speaker); *solo*, the same voice with no drone (singing with the drone in earphones). The synthetic voice measures pitch following, not robustness to timbre. CREPE full was left out: far too slow on a laptop CPU.
+
+| Condition | Tracker | Within 50 cents | Within 25 cents | Held notes: median error | Held: 95th percentile | Held: share over 35 cents | Gamaka: median error | Time per second of audio |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| solo | RMVPE | 97.9% | 96.9% | 2.2 c | 6.4 c | 0% | 2.6 c | 0.059 s |
+| solo | PESTO | 97.9% | 95.4% | 7.7 c | 17.1 c | 0% | 9.2 c | 0.247 s |
+| solo | CREPE tiny | 93.1% | 83.4% | 4.2 c | 11.1 c | 0% | 13.4 c | 0.353 s |
+| solo | SwiftF0 | 97.6% | 95.7% | 2.1 c | 6.0 c | 0% | 4.7 c | 0.012 s |
+| solo | YIN (the app's) | 93.8% | 86.1% | **1.7 c** | **5.4 c** | **0%** | 12.4 c | 0.038 s |
+| clean | RMVPE | 97.3% | 95.2% | 2.1 c | 5.9 c | 0% | 4.3 c | 0.069 s |
+| clean | SwiftF0 | 93.0% | 91.0% | 3.4 c | 10.1 c | 0.5% | 5.7 c | 0.013 s |
+| clean | YIN (the app's) | 81.2% | 73.6% | **50.2 c** | **972 c** | **20.5%** | 14.5 c | 0.039 s |
+| mixture | RMVPE | 92.5% | 88.0% | 5.4 c | 76.4 c | 1.8% | 8.0 c | 0.068 s |
+| mixture | YIN (the app's) | 59.8% | 51.8% | 175 c | 1622 c | 35.9% | 84.5 c | 0.037 s |
+
+(PESTO and CREPE tiny in the clean and mixture conditions, and SwiftF0 in the mixture, are in `out/pitch_bench.json`; they sit between RMVPE and YIN.)
+
+- **With the drone in earphones, YIN is as good as the neural trackers on held notes**, which are what the rules judge: median error 1.7 cents and none beyond the 35-cent margin. It follows fast gamaka less closely (12 cents against RMVPE's 2.6), which matters only for the learned model.
+- **With the drone in the microphone, YIN fails**: a fifth of held notes are off by more than 35 cents, and 4.6% of all frames by an octave. A tracker that assumes one periodic source cannot ignore a tanpura 10 dB down.
+- **So the app keeps YIN, dependency-free, and asks for earphones**; Sing and see says so and labels its drone switch "Drone, in earphones". If singing without earphones must be supported, SwiftF0 (MIT, a 135 KB ONNX model, the fastest here) is the replacement, at the cost of the app's first library (onnxruntime-web).
+- **For research, and for your recordings, RMVPE**: the most accurate in every condition, including over accompaniment.
+
+### 10.5 Decisions, and what is next
+
+- **Kept:** the held-note rules (section 9), the TCN with outlier exposure as the contrast model, the histogram with outlier exposure as its backup, YIN in the app with earphones, RMVPE for research. **Dropped:** RISE.
+- **Built from this** (in the app): Sing and see (`#/sing`), the singer's line drawn on the raga's swaras with the held-note rule; `src/engine/pitch-track.js`.
+- **Next, without recordings:** a detector for each pair (Kalyani against Kalyani with M1, and so on) instead of one 17-way model, to lift detection of a wrong swara in movement; training the chosen models on all windows and saving them (`contrast.py --final`), so they can score new singing.
+- **Next, with your recordings** (section 8): the real test. Correct alapanas measure false alarms on a learner's voice; deliberate mistakes measure detection; both set the thresholds. Then RMVPE's contours of your voice against YIN's, to size the gap between the research pipeline and the app.
+
+---
+
+## 11. Risks and open questions
 
 - **One voice.** A model trained mostly on one singer may treat that singer's habits as the raga. The CompMusic professionals and other singers' test takes are the check.
 - **Gamaka against error.** The boundary between a wide gamaka and a wrong swara is exactly where teachers disagree [P7]. Hard flags should require a held segment; brief excursions should only ever be soft.
