@@ -144,7 +144,7 @@ class Trackers:
         if name.startswith("crepe"):
             import torch, torchcrepe
             p, per = torchcrepe.predict(torch.from_numpy(x)[None], SR, 160, 50.0, 1100.0, name.split("-")[1],
-                                        batch_size=128, device="cpu", return_periodicity=True)
+                                        batch_size=128, device="cuda" if torch.cuda.is_available() else "cpu", return_periodicity=True)
             f, per = p[0].numpy(), per[0].numpy()
             return np.arange(len(f)) * 0.01, np.where(per >= 0.5, f, -np.abs(f))
         if name == "swift":

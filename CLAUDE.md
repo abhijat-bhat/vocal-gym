@@ -19,7 +19,7 @@ Vocal Gym is a Carnatic practice system. This repository holds its rule-based co
 - `node scripts/check-raga-profiles.js`: validates `data/raga-profiles.json`. Add `--fix` to recompute its checked fields.
 - `node scripts/solkattu-bank.js`: builds `web/shared/solkattu-bank.js`, the recorded syllables for jathi playback, from WAV recordings (`docs/solkattu-recording.md`). `--clear` empties it.
 - `node scripts/mridangam-wav.js --strokes --out dir/` (or `--sollus "tha ka dhi mi" --out x.wav`): renders the synthesized mridangam of `web/shared/mridangam.js`. Its stroke table comes from `research/calibration/mridangam/` (`docs/research/mridangam-synthesis.md`); regenerate it there rather than editing the numbers.
-- `research/conformance/`: the raga conformance coach's research code (Python, in a virtual environment under the ignored `tmp/`; its README lists every step): CompMusic and Saraga-Carnatic-Melody-Synth fetchers, the held-note rule baseline, the raga contrast models (`contrast.py`), the pitch-tracker benchmark, and a Colab notebook. Data and outputs stay out of git.
+- `research/conformance/`: the raga conformance coach's research code (Python, in a virtual environment under the ignored `tmp/`; its README lists every step): CompMusic and Saraga-Carnatic-Melody-Synth fetchers, the held-note rule baseline, the raga contrast models (`contrast.py`), the pitch-tracker benchmark, checks of the stated Sa and of a pretrained 150-raga classifier on Saraga and Hugging Face audio, and a Colab notebook. Data and outputs stay out of git.
 
 ## Rules
 - **Hard rules belong in the feasibility tables. Taste belongs in scores.** Never relax a hard guarantee (exact length, raga direction rule, range, landing) to reach a soft goal.

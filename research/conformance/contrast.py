@@ -203,6 +203,7 @@ def hist_features(cents, bins=60):
 
 
 POS_CH = 6
+TCN_OPTS = {"channels": 64}   # set by --tcn-channels
 
 
 def pos_input(cents):
@@ -413,7 +414,7 @@ def fit_fold(kind, tr, cents, y, n_classes, emb=None, enc=None, enc_path=None, e
         m.fit(hist_features(cents[tr]), y[tr])
         return Scorer("hist", m, n_classes)
     if kind == "tcn":
-        m = train_torch(TCN(n_classes), cents[tr], y[tr], n_classes, epochs=EPOCHS["tcn"],
+        m = train_torch(TCN(n_classes, ch=TCN_OPTS["channels"]), cents[tr], y[tr], n_classes, epochs=EPOCHS["tcn"],
                         augment=aug_cents, featurize=pos_input)
         return Scorer("tcn", m)
     if kind == "riseft":
@@ -452,7 +453,8 @@ def load_scorer(path, encoder_path=None):
     kind, n = blob["kind"], blob["meta"].get("nClasses", len(blob["meta"]["ragas"]))
     if kind == "hist":
         return Scorer("hist", pickle.loads(blob["sklearn"]), n), blob["meta"]
-    model = {"tcn": lambda: TCN(n), "pos": lambda: Head(n, POS_CH), "rise": lambda: Head(n, 48 + POS_CH),
+    ch = blob["state_dict"]["out.weight"].shape[1] if kind == "tcn" else None
+    model = {"tcn": lambda: TCN(n, ch=ch), "pos": lambda: Head(n, POS_CH), "rise": lambda: Head(n, 48 + POS_CH),
              "riseft": lambda: RiseFinetune(load_encoder(encoder_path) if encoder_path else __import__("rise_encoder").Encoder(), n)}[kind]()
     model.load_state_dict(blob["state_dict"]); model.eval()
     extra = (load_encoder(encoder_path), blob["mu"], blob["sd"]) if kind == "rise" else None
@@ -488,11 +490,18 @@ def main():
     ap.add_argument("--folds-from", default=None, help="another windows file: recordings in both keep that file's folds (to compare like with like)")
     ap.add_argument("--exclude", default="", help="ragas left out of training entirely (comma-separated ids): the leave-one-raga-out test")
     ap.add_argument("--exclude-sub", default="", help="mistake classes left out (comma-separated names, e.g. mela65+M1)")
+    ap.add_argument("--tcn-epochs", type=int, default=None, help="tcn: epochs (default 12)")
+    ap.add_argument("--tcn-channels", type=int, default=None, help="tcn: channels in each layer (default 64)")
     ap.add_argument("--rise-epochs", type=int, default=None, help="riseft: epochs (default 8)")
     ap.add_argument("--rise-enc-lr", type=float, default=None, help="riseft: the encoder's learning rate as a share of the head's (default 0.1)")
     ap.add_argument("--rise-range", type=float, default=None, help="riseft: map +-this many cents onto RISE's pitch channel (default 4200, as pretrained)")
     a = ap.parse_args()
     tag = ""
+    if a.tcn_epochs:
+        EPOCHS["tcn"] = a.tcn_epochs
+    if a.tcn_channels:
+        TCN_OPTS["channels"] = a.tcn_channels
+    tcn_tag = (f"-e{a.tcn_epochs}" if a.tcn_epochs else "") + (f"-c{a.tcn_channels}" if a.tcn_channels else "")
     if a.rise_epochs:
         EPOCHS["riseft"] = a.rise_epochs; tag += f"-e{a.rise_epochs}"
     if a.rise_enc_lr is not None:
@@ -548,7 +557,7 @@ def main():
 
     for kind in kinds:
         t0 = time.time()
-        name_out = kind + (tag if kind == "riseft" else "") + ("+oe" if a.oe else "") + ("+sub" if a.subst else "") + \
+        name_out = kind + (tag if kind == "riseft" else tcn_tag if kind == "tcn" else "") + ("+oe" if a.oe else "") + ("+sub" if a.subst else "") + \
             ("" if n_base == 17 else f"[{n_base}]") +             (f"-without[{a.exclude}" + (f";{a.exclude_sub}" if a.exclude_sub else "") + "]" if excluded else "") + (f"@fold{a.only_fold}" if a.only_fold else "")
         print(f"== {name_out}", flush=True)
         logp = np.zeros((len(y), n_classes), np.float32)
