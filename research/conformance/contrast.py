@@ -96,6 +96,89 @@ def sung_in(cents, zones, held_min=0.15):
     return sung, held
 
 
+def sung_positions(cents, margin=35.0):
+    """(N, 12) bool: the positions each window sings, as a held note of 80 ms or more or a turning point of the
+    contour, within `margin` cents of the position. What the gate of the "outside" score reads."""
+    n = len(cents)
+    out = np.zeros((n, 12), bool)
+    t = np.arange(cents.shape[1]) * 0.01
+    for i in range(n):
+        c = cents[i].astype(np.float64)
+        pts = [m for _, _, m in C.held_segments(t, c)]
+        sm = np.convolve(np.nan_to_num(c), np.ones(5) / 5, mode="same")
+        v = ~np.isnan(c)
+        d = np.diff(sm)
+        turn = np.where((d[:-1] * d[1:] < 0) & v[1:-1] & v[:-2] & v[2:])[0] + 1
+        pts += list(sm[turn])
+        if pts:
+            k = np.round(np.asarray(pts) / 100.0)
+            ok = np.abs(np.asarray(pts) - 100.0 * k) <= margin
+            out[i, np.mod(k[ok].astype(int), 12)] = True
+    return out
+
+
+def outside_score(logp, r, positions_sung, raga_positions):
+    """The general flag: max over every other raga of log p(j) - log p(r), counted only where the window sings a
+    position the chosen raga does not use (elsewhere -inf). Returns the score and the raga that wins."""
+    other = logp.copy()
+    other[:, r] = -np.inf
+    j = other.argmax(1)
+    s = other[np.arange(len(logp)), j] - logp[:, r]
+    foreign = np.ones(12, bool); foreign[list(raga_positions)] = False
+    gate = (positions_sung & foreign).any(1)
+    return np.where(gate, s, -np.inf), j
+
+
+FOUR = ["mela15", "mohanam", "mela22", "mela65"]   # Mayamalavagowla, Mohanam, Kharaharapriya, Kalyani
+# the ragas a singer of each of the four may drift into, among those in the data: the allied ragas its profile in
+# data/raga-profiles.json names ("profile"), and the ragas one swara away or its parent ("structural")
+NEIGHBOURS = {
+    "mela15": {"saveri": "profile", "mela51": "profile"},
+    "mohanam": {"bilahari": "profile", "madhyamavati": "profile", "mela28": "structural", "mela65": "structural"},
+    "mela22": {"sriranjani": "profile", "kapi": "profile", "madhyamavati": "profile", "sri": "profile",
+               "mukhari": "profile", "ritigaula": "profile", "mela28": "structural"},
+    "mela65": {"mela29": "profile"},
+}
+SUB_CAP = 1500   # warped training windows per mistake class and fold
+
+
+def substitutions(ragas):
+    """Every single-swara mistake in the four ragas, one class each: a swara of the raga (not S or P) moved a semitone
+    to a position the raga does not use, its neighbours in the raga held fixed so the gamaka keeps its shape. The
+    swaras come from data/raga-profiles.json. Each: {r, dst, name, warps: [(lo, src, dst, hi) in cents]}."""
+    prof = C.load_profiles()
+    out = {}
+    for r in FOUR:
+        if r not in ragas:
+            continue
+        pcs = sorted(C.raga_pcs(prof[r]))
+        cents = [100 * p for p in pcs] + [1200]
+        for i, p in enumerate(pcs):
+            if p in (0, 7):
+                continue
+            lo, src, hi = cents[i - 1], cents[i], cents[i + 1]
+            for dst in (src - 100, src + 100):
+                d = (dst // 100) % 12
+                if d in pcs or d in (0, 7) or not lo < dst < hi:
+                    continue
+                key = (r, d)
+                out.setdefault(key, {"r": r, "dst": d, "name": f"{r}+{C.PC_NAME[d]}", "warps": []})["warps"].append((lo, src, dst, hi))
+    return list(out.values())
+
+
+def sub_score(logp, r, classes, n_base):
+    """The mistake score: max over the chosen raga's mistake classes of log p(class) - log p(r), and which class wins."""
+    ks = [n_base + k for k, c in enumerate(classes) if c["r"] == r]
+    if not ks:
+        return np.full(len(logp), -np.inf), np.full(len(logp), -1)
+    m = logp[:, ks]
+    j = m.argmax(1)
+    return m[np.arange(len(logp)), j] - logp[:, ragas_index_cache[r]], np.asarray(ks)[j] - n_base
+
+
+ragas_index_cache = {}
+
+
 def warp(cents, anchors):
     """Piecewise-linear warp of the region between two fixed swaras, in every octave: lo stays, src -> dst, hi stays."""
     lo, src, dst, hi = anchors
@@ -139,23 +222,6 @@ def pool16(x):
     """Average over blocks of 16 frames (160 ms), matching the RISE encoder's output frames."""
     n = x.shape[-1] // 16
     return x[..., :n * 16].reshape(*x.shape[:-1], n, 16).mean(-1)
-
-
-def augment_pos(xb, start=0, rise=False):
-    """A small global offset (about +-15 cents) of the voiced frames: tolerance for a Sa slightly off.
-    The position channels start at `start`; with rise=True, channels 0-1 are RISE's input and move too."""
-    x = xb.clone()
-    off = (torch.rand(len(x), 1) - 0.5) * 30.0
-    v = x[:, start + 1] == 0
-    x[:, start] = torch.where(v, x[:, start] + off / 1200.0, x[:, start])
-    for k, per in ((2, 1200.0), (4, 100.0)):
-        ang = 2 * np.pi * off / per
-        s_, c_ = x[:, start + k].clone(), x[:, start + k + 1].clone()
-        x[:, start + k] = torch.where(v, s_ * torch.cos(ang) + c_ * torch.sin(ang), s_)
-        x[:, start + k + 1] = torch.where(v, c_ * torch.cos(ang) - s_ * torch.sin(ang), c_)
-    if rise:
-        x[:, 0] = torch.where(x[:, 1] == 0, x[:, 0] + off / 8400.0, x[:, 0])
-    return x
 
 
 class TCN(nn.Module):
@@ -217,7 +283,14 @@ class RiseFinetune(nn.Module):
                 {"params": list(self.norm.parameters()) + list(self.head.parameters()), "lr": lr}]
 
 
-def train_torch(model, X, y, n_classes, epochs, lr=1e-3, batch=256, augment=None):
+def aug_cents(c):
+    """A small global offset (about +-15 cents) of each window: tolerance for a Sa slightly off. NaN stays NaN."""
+    return c + np.random.uniform(-15.0, 15.0, size=(len(c), 1)).astype(np.float32)
+
+
+def train_torch(model, X, y, n_classes, epochs, lr=1e-3, batch=256, augment=None, featurize=None):
+    """X is the model's input, or (with `featurize`) cents windows turned into input one batch at a time, so the
+    features of a large training set never sit in memory at once. `augment` acts on X before featurize."""
     seed_all()
     model.to(DEVICE)
     w = np.bincount(y, minlength=n_classes).astype(np.float32)
@@ -226,30 +299,40 @@ def train_torch(model, X, y, n_classes, epochs, lr=1e-3, batch=256, augment=None
     opt = torch.optim.AdamW(groups, lr=lr, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=[g["lr"] for g in groups],
                                                 total_steps=epochs * ((len(X) + batch - 1) // batch))
-    Xt, yt = torch.as_tensor(X), torch.as_tensor(y, dtype=torch.long)
+    Xt = X if featurize is not None else torch.as_tensor(X)
+    yt = torch.as_tensor(y, dtype=torch.long)
     model.train()
     for ep in range(epochs):
-        perm = torch.randperm(len(Xt))
+        perm = torch.randperm(len(X)).numpy()
         tot = 0.0
-        for i in range(0, len(Xt), batch):
+        for i in range(0, len(X), batch):
             idx = perm[i:i + batch]
             xb = Xt[idx]
+            if featurize is not None:
+                xb = xb.astype(np.float32)
             if augment is not None:
                 xb = augment(xb)
+            if featurize is not None:
+                xb = featurize(xb)
             loss = F.cross_entropy(model(xb.to(DEVICE)), yt[idx].to(DEVICE), weight=w)
             opt.zero_grad(); loss.backward(); opt.step(); sched.step()
             tot += loss.item() * len(idx)
-        print(f"    epoch {ep + 1}/{epochs} loss {tot / len(Xt):.3f}", flush=True)
+        print(f"    epoch {ep + 1}/{epochs} loss {tot / len(X):.3f}", flush=True)
     return model.eval()
 
 
-def logp_torch(model, X, batch=256):
+def logp_torch(model, X, batch=256, featurize=None):
     out = []
     model.to(DEVICE).eval()
     with torch.inference_mode():
         for i in range(0, len(X), batch):
-            out.append(F.log_softmax(model(torch.as_tensor(X[i:i + batch]).to(DEVICE)), -1).cpu().numpy())
+            xb = featurize(X[i:i + batch].astype(np.float32)) if featurize is not None else torch.as_tensor(X[i:i + batch])
+            out.append(F.log_softmax(model(xb.to(DEVICE)), -1).cpu().numpy())
     return np.concatenate(out)
+
+
+def rise_features(c):
+    return torch.cat([to_input(c), pos_input(c)], 1)
 
 
 def rise_embed(enc, cents, batch=256):  # ~0.25 GB of activations a batch on the CPU
@@ -274,11 +357,15 @@ class Scorer:
 
     def __call__(self, cents, emb=None):
         if self.kind == "hist":
-            return self.model.predict_log_proba(hist_features(cents))
+            # logistic regression only has the classes it was trained on; the rest are given a very low score
+            lp = self.model.predict_log_proba(hist_features(cents))
+            out = np.full((len(cents), self.extra or lp.shape[1]), -30.0, np.float32)
+            out[:, self.model.classes_] = lp
+            return out
         if self.kind == "tcn":
-            return logp_torch(self.model, pos_input(cents).numpy())
+            return logp_torch(self.model, cents, featurize=pos_input)
         if self.kind == "riseft":
-            return logp_torch(self.model, torch.cat([to_input(cents.astype(np.float32)), pos_input(cents)], 1).numpy())
+            return logp_torch(self.model, cents, featurize=rise_features)
         if self.kind == "pos":
             return logp_torch(self.model, head_input("pos", cents))
         enc, mu, sd = self.extra
@@ -300,6 +387,20 @@ def outlier_exposure(tr, cents, y, ragas, sung):
     return np.concatenate(xs), np.concatenate(ys)
 
 
+def substitution_exposure(tr, cents, y, ragas, classes, sub_sung, n_base, seed=SEED):
+    """For each mistake class: training windows of its raga that sing the source swara, warped, labelled as the class."""
+    rng = np.random.default_rng(seed)
+    xs, ys = [], []
+    for k, c in enumerate(classes):
+        ri = ragas.index(c["r"])
+        for w in c["warps"]:
+            sel = np.where(tr & (y == ri) & sub_sung[(c["r"], w[1])][0])[0]
+            if len(sel) > SUB_CAP // len(c["warps"]):
+                sel = rng.choice(sel, SUB_CAP // len(c["warps"]), replace=False)
+            xs.append(warp(cents[sel].astype(np.float32), w).astype(np.float16)); ys.append(np.full(len(sel), n_base + k))
+    return np.concatenate(xs), np.concatenate(ys)
+
+
 def fit_fold(kind, tr, cents, y, n_classes, emb=None, enc=None, enc_path=None, extra=None):
     if extra is not None:  # outlier exposure: extra (cents, labels) appended to the training set
         xc, yc = extra
@@ -310,15 +411,14 @@ def fit_fold(kind, tr, cents, y, n_classes, emb=None, enc=None, enc_path=None, e
     if kind == "hist":
         m = LogisticRegression(max_iter=2000, C=1.0, class_weight="balanced")
         m.fit(hist_features(cents[tr]), y[tr])
-        return Scorer("hist", m)
+        return Scorer("hist", m, n_classes)
     if kind == "tcn":
-        m = train_torch(TCN(n_classes), pos_input(cents[tr]).numpy(), y[tr], n_classes, epochs=EPOCHS["tcn"],
-                        augment=augment_pos)
+        m = train_torch(TCN(n_classes), cents[tr], y[tr], n_classes, epochs=EPOCHS["tcn"],
+                        augment=aug_cents, featurize=pos_input)
         return Scorer("tcn", m)
     if kind == "riseft":
-        X = torch.cat([to_input(cents[tr].astype(np.float32)), pos_input(cents[tr])], 1).numpy()
-        m = train_torch(RiseFinetune(load_encoder(enc_path), n_classes, RISE_OPTS["enc_lr"], RISE_OPTS["range"]), X, y[tr], n_classes, epochs=EPOCHS["riseft"],
-                        augment=lambda xb: augment_pos(xb, start=2, rise=True))
+        m = train_torch(RiseFinetune(load_encoder(enc_path), n_classes, RISE_OPTS["enc_lr"], RISE_OPTS["range"]), cents[tr], y[tr],
+                        n_classes, epochs=EPOCHS["riseft"], augment=aug_cents, featurize=rise_features)
         return Scorer("riseft", m)
     if kind == "pos":
         m = train_torch(Head(n_classes, POS_CH), head_input("pos", cents[tr]), y[tr], n_classes, epochs=EPOCHS["rise"])
@@ -349,9 +449,9 @@ def load_scorer(path, encoder_path=None):
     """The Scorer saved by save_scorer. Loads with weights_only=False: only open files you made yourself."""
     import pickle
     blob = torch.load(path, map_location="cpu", weights_only=False)
-    kind, n = blob["kind"], len(blob["meta"]["ragas"])
+    kind, n = blob["kind"], blob["meta"].get("nClasses", len(blob["meta"]["ragas"]))
     if kind == "hist":
-        return Scorer("hist", pickle.loads(blob["sklearn"])), blob["meta"]
+        return Scorer("hist", pickle.loads(blob["sklearn"]), n), blob["meta"]
     model = {"tcn": lambda: TCN(n), "pos": lambda: Head(n, POS_CH), "rise": lambda: Head(n, 48 + POS_CH),
              "riseft": lambda: RiseFinetune(load_encoder(encoder_path) if encoder_path else __import__("rise_encoder").Encoder(), n)}[kind]()
     model.load_state_dict(blob["state_dict"]); model.eval()
@@ -384,6 +484,10 @@ def main():
     ap.add_argument("--final", action="store_true", help="after cross-validation, train on every window and save the model")
     ap.add_argument("--final-only", action="store_true", help="skip cross-validation; train on every window and save the model")
     ap.add_argument("--only-fold", type=int, default=None, help="cross-validate on one fold only (1-4): a quarter of the time, a rougher result")
+    ap.add_argument("--subst", action="store_true", help="a class for every single-swara mistake in the four ragas, trained on warped windows")
+    ap.add_argument("--folds-from", default=None, help="another windows file: recordings in both keep that file's folds (to compare like with like)")
+    ap.add_argument("--exclude", default="", help="ragas left out of training entirely (comma-separated ids): the leave-one-raga-out test")
+    ap.add_argument("--exclude-sub", default="", help="mistake classes left out (comma-separated names, e.g. mela65+M1)")
     ap.add_argument("--rise-epochs", type=int, default=None, help="riseft: epochs (default 8)")
     ap.add_argument("--rise-enc-lr", type=float, default=None, help="riseft: the encoder's learning rate as a share of the head's (default 0.1)")
     ap.add_argument("--rise-range", type=float, default=None, help="riseft: map +-this many cents onto RISE's pitch channel (default 4200, as pretrained)")
@@ -401,8 +505,20 @@ def main():
     os.makedirs(a.out, exist_ok=True)
     d = np.load(a.windows)
     cents, y, rec, ragas = d["cents"], d["raga"].astype(int), d["rec"].astype(int), list(d["ragas"])
-    n_classes = len(ragas)
+    n_base = len(ragas)
+    ragas_index_cache.update({r: i for i, r in enumerate(ragas)})
+    excluded = [x for x in a.exclude.split(",") if x]
+    classes = [c for c in (substitutions(ragas) if a.subst else []) if c["name"] not in a.exclude_sub.split(",")]
+    n_classes = n_base + len(classes)
+    if classes:
+        print(f"  {len(classes)} mistake classes: " + ", ".join(c["name"] for c in classes), flush=True)
     fold = folds_by_recording(y, rec)
+    if a.folds_from:
+        rd = np.load(a.folds_from)
+        rf = folds_by_recording(rd["raga"].astype(int), rd["rec"].astype(int))
+        ref = {rd["mbids"][r_]: int(f_) for r_, f_ in zip(rd["rec"], rf)}
+        mb = d["mbids"]
+        fold = np.array([ref.get(mb[r_], f_) for r_, f_ in zip(rec, fold)])
     kinds = a.models.split(",")
     emb = np.load(a.emb, mmap_mode="r") if "rise" in kinds else None
     enc = load_encoder(a.encoder) if "rise" in kinds else None
@@ -418,20 +534,40 @@ def main():
         s_[both], h_[both] = sung_in(cents[both], p["zone"])
         sung[p["name"]] = (s_, h_)
         print(f"  {p['name']}: swara sung in {s_[both].sum()} of {len(both)} windows, held >= 0.15 s in {h_[both].sum()}", flush=True)
+    # which windows of each of the four ragas sing each source swara of a mistake class
+    sub_sung = {}
+    for c in classes:
+        ri = ragas.index(c["r"])
+        own = np.where(y == ri)[0]
+        for w in c["warps"]:
+            if (c["r"], w[1]) in sub_sung:
+                continue
+            s_, h_ = np.zeros(len(y), bool), np.zeros(len(y), bool)
+            s_[own], h_[own] = sung_in(cents[own], [(w[1] % 1200 - 50, w[1] % 1200 + 50)])
+            sub_sung[(c["r"], w[1])] = (s_, h_)
 
     for kind in kinds:
         t0 = time.time()
-        name_out = kind + (tag if kind == "riseft" else "") + ("+oe" if a.oe else "") + (f"@fold{a.only_fold}" if a.only_fold else "")
+        name_out = kind + (tag if kind == "riseft" else "") + ("+oe" if a.oe else "") + ("+sub" if a.subst else "") + \
+            ("" if n_base == 17 else f"[{n_base}]") +             (f"-without[{a.exclude}" + (f";{a.exclude_sub}" if a.exclude_sub else "") + "]" if excluded else "") + (f"@fold{a.only_fold}" if a.only_fold else "")
         print(f"== {name_out}", flush=True)
         logp = np.zeros((len(y), n_classes), np.float32)
         edits = {p["name"]: {"orig": [], "edit": [], "held": []} for p in PAIRS if p["warp"]}
+        sub_edits = {c["name"]: {"orig": [], "edit": [], "held": [], "named": []} for c in classes}
+        edit_rows = {}   # every warped window's full scores, saved for combine.py
+        unseen = {p["name"]: [] for p in PAIRS if p["n"] in excluded}
         if a.final_only:
-            save_final(a, kind, name_out, cents, y, ragas, n_classes, sung, emb, enc, report.get("models", {}).get(name_out))
+            save_final(a, kind, name_out, cents, y, ragas, n_classes, sung, emb, enc, report.get("models", {}).get(name_out), classes, sub_sung, n_base)
             continue
         for k in ([a.only_fold - 1] if a.only_fold else range(4)):
-            tr, te = fold != k, fold == k
+            tr, te = (fold != k) & ~np.isin(y, [ragas.index(x) for x in excluded]), fold == k
             print(f"  fold {k + 1}/4: train {tr.sum()}, test {te.sum()}", flush=True)
-            extra = outlier_exposure(tr, cents, y, ragas, sung) if a.oe else None
+            parts = []
+            if a.oe:
+                parts.append(outlier_exposure(tr, cents, y, ragas, sung))
+            if classes:
+                parts.append(substitution_exposure(tr, cents, y, ragas, classes, sub_sung, n_base))
+            extra = (np.concatenate([p_[0] for p_ in parts]), np.concatenate([p_[1] for p_ in parts])) if parts else None
             scorer = fit_fold(kind, tr, cents, y, n_classes, emb, enc, a.encoder, extra)
             logp[te] = scorer(cents[te].astype(np.float32), emb[te] if kind == "rise" else None)
             # edit test on this fold's held-out windows of each chosen raga that sing the differing region
@@ -446,7 +582,38 @@ def main():
                 lo, le = scorer(orig), scorer(edit)
                 edits[p["name"]]["orig"] += list(lo[:, ni] - lo[:, ri])
                 edits[p["name"]]["edit"] += list(le[:, ni] - le[:, ri])
+            # leave-one-raga-out: the excluded neighbour's real phrases, as if sung by a singer of r
+            for p in PAIRS:
+                if p["n"] not in excluded or not classes:
+                    continue
+                ri, ni = ragas.index(p["r"]), ragas.index(p["n"])
+                s_r, _ = sub_score(logp[te & (y == ri)], p["r"], classes, n_base)
+                s_n, who = sub_score(scorer(cents[(y == ni) & sung[p["name"]][0]].astype(np.float32)), p["r"], classes, n_base)
+                thr = np.quantile(s_r, 0.98)
+                unseen[p["name"]].append({"caught2": float(np.mean(s_n > thr)), "windows": int(len(s_n)),
+                                          "namedClasses": [classes[j]["name"] for j in np.unique(who[s_n > thr])]})
+            # every mistake class: held-out windows of its raga that sing the source swara, warped
+            for k, c in enumerate(classes):
+                ri = ragas.index(c["r"])
+                for w in c["warps"]:
+                    sel = np.where(te & (y == ri) & sub_sung[(c["r"], w[1])][0])[0]
+                    if not len(sel):
+                        continue
+                    orig = cents[sel].astype(np.float32)
+                    lo_, le_ = scorer(orig), scorer(warp(orig, w))
+                    for key_, val_ in (("orig", lo_), ("edit", le_), ("held", sub_sung[(c["r"], w[1])][1][sel])):
+                        edit_rows.setdefault(f'{c["name"]}|{key_}', []).append(val_)
+                    so, _ = sub_score(lo_, c["r"], classes, n_base)
+                    se, who = sub_score(le_, c["r"], classes, n_base)
+                    sub_edits[c["name"]]["orig"] += list(so); sub_edits[c["name"]]["edit"] += list(se)
+                    sub_edits[c["name"]]["held"] += list(sub_sung[(c["r"], w[1])][1][sel])
+                    sub_edits[c["name"]]["named"] += list(who == k)
         np.save(os.path.join(a.out, f"logp_{name_out}.npy"), logp)
+        if classes:
+            np.savez_compressed(os.path.join(a.out, f"edits_{name_out}.npz"),
+                                scored=(fold == a.only_fold - 1) if a.only_fold else np.ones(len(y), bool),
+                                classes=np.array([c["name"] for c in classes]), n_base=n_base,
+                                **{k_: np.concatenate(v_) for k_, v_ in edit_rows.items()})
 
         res = {"seconds": round(time.time() - t0)}
         if a.only_fold:  # score only the windows that fold held out
@@ -457,9 +624,9 @@ def main():
         y_all, rec_all, logp_all, sung_all = y, rec, logp, sung
         y, rec, logp = y_all[keep], rec_all[keep], logp_all[keep]
         sung = {k_: (v[0][keep], v[1][keep]) for k_, v in sung_all.items()}
-        pred = logp.argmax(1)
+        pred = logp[:, :n_base].argmax(1)
         res["windowAccuracy17"] = round(float(np.mean(pred == y)), 3)
-        recacc = [np.argmax(logp[rec == r].sum(0)) == y[rec == r][0] for r in np.unique(rec)]
+        recacc = [np.argmax(logp[rec == r][:, :n_base].sum(0)) == y[rec == r][0] for r in np.unique(rec)]
         res["recordingAccuracy17"] = round(float(np.mean(recacc)), 3)
         res["pairs"] = {}
         for p in PAIRS:
@@ -485,23 +652,58 @@ def main():
                                # the windows the held-note rule cannot judge: the swara is only in movement
                                "movingOnlyWindows": int((~hd).sum()), "aucMovingOnly": auc(o[~hd], e[~hd]),
                                "detectMovingOnly": {str(f): detection_at(neg_all, e[~hd], f) for f in FLAG_RATES}}
+            if classes:
+                # the same neighbour windows, under the general mistake score (no named neighbour)
+                sm, _ = sub_score(logp, p["r"], classes, n_base)
+                negm = sm[y == ri]
+                row["mistakeScore"] = {"neighbourCaught": {str(f): detection_at(negm, sm[(y == ni) & zr], f) for f in FLAG_RATES},
+                                       "thresholds": {str(f): float(np.quantile(negm, 1 - f)) for f in FLAG_RATES}}
             res["pairs"][p["name"]] = row
+        if unseen:
+            res["unseenNeighbour"] = {k_: {"caught2": float(np.mean([u["caught2"] for u in v])), "windows": v[0]["windows"],
+                                           "namedClasses": sorted({n_ for u in v for n_ in u["namedClasses"]})}
+                                      for k_, v in unseen.items() if v}
+        if classes:
+            res["substitutions"] = {}
+            for c in classes:
+                ri = ragas.index(c["r"])
+                negm, _ = sub_score(logp, c["r"], classes, n_base)
+                negm = negm[y == ri]
+                se_ = sub_edits[c["name"]]
+                o, e, hd, nm = (np.array(se_[k_]) for k_ in ("orig", "edit", "held", "named"))
+                if not len(o):
+                    continue
+                hd = hd.astype(bool); nm = nm.astype(bool)
+                thr2 = np.quantile(negm, 0.98)
+                res["substitutions"][c["name"]] = {
+                    "windows": int(len(o)), "auc": auc(o, e), "detect": {str(f): detection_at(negm, e, f) for f in FLAG_RATES},
+                    "movingOnlyWindows": int((~hd).sum()), "aucMovingOnly": auc(o[~hd], e[~hd]),
+                    "detectMovingOnly": {str(f): detection_at(negm, e[~hd], f) for f in FLAG_RATES},
+                    "namesTheSwara": float(nm[e > thr2].mean()) if (e > thr2).any() else None}
         y, rec, logp, sung = y_all, rec_all, logp_all, sung_all
         report["models"][name_out] = res
         print(json.dumps(res, indent=1), flush=True)
         with open(report_path, "w") as f:
             json.dump(report, f, indent=1)
         if a.final:
-            save_final(a, kind, name_out, cents, y, ragas, n_classes, sung, emb, enc, res)
+            save_final(a, kind, name_out, cents, y, ragas, n_classes, sung, emb, enc, res, classes, sub_sung, n_base)
 
 
-def save_final(a, kind, name_out, cents, y, ragas, n_classes, sung, emb, enc, res):
-    """Train on every window (with outlier exposure if asked) and save it, with the thresholds cross-validation set."""
+def save_final(a, kind, name_out, cents, y, ragas, n_classes, sung, emb, enc, res, classes=(), sub_sung=None, n_base=None):
+    """Train on every window (with outlier exposure and mistake classes if asked) and save it, with the thresholds
+    cross-validation set. It ignores --exclude: a final model learns every raga."""
     print(f"  final model on all {len(y)} windows", flush=True)
     every = np.ones(len(y), bool)
-    extra = outlier_exposure(every, cents, y, ragas, sung) if a.oe else None
+    parts = []
+    if a.oe:
+        parts.append(outlier_exposure(every, cents, y, ragas, sung))
+    if classes:
+        parts.append(substitution_exposure(every, cents, y, ragas, classes, sub_sung, n_base))
+    extra = (np.concatenate([p_[0] for p_ in parts]), np.concatenate([p_[1] for p_ in parts])) if parts else None
     scorer = fit_fold(kind, every, cents, y, n_classes, emb, enc, a.encoder, extra)
-    meta = {"ragas": ragas, "kind": kind, "oe": bool(a.oe), "windowSeconds": 3.0, "hop": 0.01,
+    meta = {"ragas": ragas, "kind": kind, "oe": bool(a.oe), "windowSeconds": 3.0, "hop": 0.01, "nClasses": n_classes,
+            "mistakeClasses": [{"name": c["name"], "raga": c["r"], "swara": C.PC_NAME[c["dst"]]} for c in classes],
+            "mistakeThresholds": {k: v["mistakeScore"]["thresholds"] for k, v in (res or {}).get("pairs", {}).items() if "mistakeScore" in v},
             "input": "cents above the singer's Sa, NaN where unvoiced, 300 frames at a 10 ms hop",
             "pairs": PAIRS, "thresholds": {k: v.get("thresholds") for k, v in (res or {}).get("pairs", {}).items()},
             "trainedOn": "CompMusic Indian Art Music Raga Recognition Dataset (features), CC BY 4.0"}

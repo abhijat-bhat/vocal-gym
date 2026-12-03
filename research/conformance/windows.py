@@ -12,7 +12,7 @@ OUT.npz holds:
   rec     (N,)   index into `mbids`
   start   (N,)   window start time in the recording (s)
   ragas, mbids, artists, titles
-Contours are also saved whole (contours.npz beside OUT) for the splice and edit tests.
+Contours are also saved whole (contours_<OUT name>.npz beside OUT) for the splice and edit tests.
 """
 import argparse, json, os, sys
 import numpy as np
@@ -58,7 +58,8 @@ def main():
                         start=np.array(S, np.float32), ragas=np.array(ragas), mbids=np.array([r["mbid"] for r in man]),
                         artists=np.array([r["artist"] for r in man]), titles=np.array([r["title"] for r in man]),
                         seconds=a.seconds, hop=a.hop)
-    np.savez_compressed(os.path.join(os.path.dirname(a.out), "contours.npz"), **whole)
+    stem = os.path.splitext(os.path.basename(a.out))[0]
+    np.savez_compressed(os.path.join(os.path.dirname(a.out), f"contours_{stem}.npz"), **whole)
     print(f"{len(X)} windows of {a.seconds} s from {len(man)} recordings, {len(ragas)} ragas")
 
 

@@ -4,7 +4,7 @@ The Indian Art Music Raga Recognition Dataset (features) is one 3.6 GB zip on Ze
 (record 7278506, CC BY 4.0). This reads its central directory with HTTP range requests,
 then fetches each wanted recording's files in one request and inflates them locally.
 
-    python -I fetch_compmusic.py OUT_DIR [--ragas all|four] [--files pitch,tonicFine,...]
+    python -I fetch_compmusic.py OUT_DIR [--ragas all|four|every] [--files pitch,tonicFine,...]
 
 OUT_DIR receives <raga>/<mbid>.<ext> files and manifest.json.
 """
@@ -89,10 +89,11 @@ def member_bytes(blob, base, info):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("out")
-    ap.add_argument("--ragas", default="all", help="four | all (the four and six allied ragas)")
+    ap.add_argument("--ragas", default="all", help="four | all (the four and their contrast and allied ragas) | every (all 40 Carnatic ragas)")
     ap.add_argument("--files", default=",".join(DEFAULT_FILES))
     a = ap.parse_args()
     want_ragas = dict(FOUR) if a.ragas == "four" else {**FOUR, **ALLIED}
+    every = a.ragas == "every"  # the other ragas are named by their folded dataset name, e.g. "todi"
     exts = a.files.split(",")
     os.makedirs(a.out, exist_ok=True)
 
@@ -104,9 +105,9 @@ def main():
     manifest, total = [], 0
     for mbid, rec in sorted(paths.items(), key=lambda kv: kv[1]["path"]):
         key = fold(names.get(rec["ragaid"], ""))
-        if key not in want_ragas:
+        if key not in want_ragas and not every:
             continue
-        raga = want_ragas[key]
+        raga = want_ragas.get(key, key)
         # archive paths: RagaDataset/Carnatic/features/<ragaid>/<artist>/<album>/<song>/<song>.<ext>
         stem = rec["path"].replace("/audio/", "/features/", 1)
         members = [infos.get(f"{stem}.{e}") for e in exts]
