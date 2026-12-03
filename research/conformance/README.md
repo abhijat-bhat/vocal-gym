@@ -1,0 +1,69 @@
+# Raga conformance: data, baseline, models and benchmarks
+
+Research code for the raga conformance coach, scoped for now to Mayamalavagowla, Mohanam, Kharaharapriya and Kalyani. The plan and the literature are in `docs/research/raga-conformance-coach.md`. Nothing here is part of the engine (`src/engine` stays dependency-free).
+
+Sections 1 to 4 need Python 3 with `numpy` (and `matplotlib` for plots). Sections 5 to 7 also need PyTorch, scikit-learn and the pitch trackers; on this project they live in a virtual environment inside the ignored `tmp/` folder, made with every cache on the project's drive:
+
+```
+python -m venv tmp/venv
+tmp/venv/Scripts/python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+tmp/venv/Scripts/python -m pip install numpy scipy pandas scikit-learn matplotlib soundfile mir_eval onnx onnxruntime pesto-pitch torchcrepe swift-f0 rmvpe-onnx
+```
+
+Run with `python -I`, as the other research scripts are. Downloads go to `data/` and outputs to `out/`; both are ignored by git.
+
+## 1. The CompMusic features
+
+```
+python -I fetch_compmusic.py data/compmusic              # the four ragas and 13 contrast and allied ragas, 12 recordings each
+python -I fetch_compmusic.py data/compmusic --ragas four # only the four
+```
+
+Recordings already on disk are skipped, so re-running after a change of ragas fetches only what is new.
+
+This reads only the needed files out of the 3.6 GB archive of the Indian Art Music Raga Recognition Dataset (features), [Zenodo 7278506](https://zenodo.org/records/7278506), CC BY 4.0, with HTTP range requests: per recording, the pitch contour (`.pitch`: time and Hz, 4.44 ms hop, 0 when unvoiced), the tonic (`.tonic`, `.tonicFine`), flat-note segments (`.flatSegNyas`) and the tani's time spans (`.taniSegKNN`). Folders are named by profile id: the four are `mela15` Mayamalavagowla, `mohanam`, `mela22` Kharaharapriya and `mela65` Kalyani. The single-swara contrasts are `mela51` Kamavardhini (Mayamalavagowla with M2), `mela29` Sankarabharanam (Kalyani with M1) and `mela28` Harikambhoji (Kharaharapriya with G3). The allied ragas are `bilahari`, `purvikalyani`, `saveri`, `gaula`, and Kharaharapriya's janyas `sriranjani`, `kapi`, `madhyamavati`, `sri`, `mukhari` and `ritigaula`. `manifest.json` lists the recordings, with artist and title.
+
+The contours were extracted from concert mixes, so they include violin answers and some octave errors. Credit the dataset (Gulati et al.) in anything built from it.
+
+## 2. Contours in cents, and held segments
+
+`contour.py`: pitch to cents above the recording's Sa, a 5-frame median, and held segments (pitch within 30 cents of its running mean for at least 80 ms). Swaras of a raga come from `data/raga-profiles.json`.
+
+## 3. The rule baseline
+
+```
+python -I baseline.py data/compmusic out
+```
+
+For every recording and each of the four ragas' rules: how many held segments sit clearly (within 35 cents) on a position the raga does not have, per minute of voiced singing, for minimum holds of 0.08 to 0.40 s. On a raga's own recordings these are false alarms; on other ragas' recordings, what the rules catch. It also writes each raga's measured intonation (where each swara's held segments sit relative to the 12-tone reference). Results: `out/baseline.json`.
+
+## 4. Plots
+
+```
+python -I plot_contour.py data/compmusic RAGA MBID START LENGTH out/x.png [--rules RAGA]
+```
+
+A stretch of contour on the raga's swara grid, with held segments; red where the rules would flag, orange where a held note sits between two positions. `--rules` checks against another raga's swaras.
+
+## 5. The raga contrast model
+
+```
+python -I windows.py data/compmusic out/windows3s.npz                       # 3 s windows at a 10 ms hop, and whole contours
+git clone --depth 1 https://github.com/MTG/RISE tmp/RISE                     # the pretrained RISE encoder (MIT)
+python -I embed_rise.py out/windows3s.npz tmp/RISE/checkpoints/encoder.pth out/rise3s.npy
+python -I contrast.py out/windows3s.npz out/rise3s.npy tmp/RISE/checkpoints/encoder.pth out/contrast2 --models hist,pos,rise,tcn
+python -I contrast.py out/windows3s.npz out/rise3s.npy tmp/RISE/checkpoints/encoder.pth out/contrast2 --models hist,pos,tcn --oe
+```
+
+`contrast.py` scores each window for the 17 ragas with four models (a pitch-class histogram, a head on explicit swara position, frozen RISE with that position, and a dilated CNN on the contour), in four-fold cross-validation by whole recording, and tests each against the mistakes the coach must catch: the single-swara pairs, and held-out correct windows warped to the neighbour's swara with their gamaka kept. `--oe` adds outlier exposure (warped training windows labelled as the neighbour). `rise_encoder.py` holds the two RISE classes, copied with their MIT notice. `--quick` runs one epoch of everything, as a smoke test. Results: `out/contrast2/contrast.json`.
+
+Fine-tuning RISE end to end (`--models riseft`) needs a GPU: `colab_finetune_rise.ipynb` runs it on a Colab T4, from the bundle `python -I make_colab_zip.py` writes to `out/`.
+
+## 6. The pitch-tracker benchmark
+
+```
+python -I fetch_scms.py data/scms                 # 12 excerpts per test artist of Saraga-Carnatic-Melody-Synth (CC BY 4.0)
+python -I pitch_bench.py data/scms out/pitch_bench.json
+```
+
+RMVPE, PESTO, CREPE tiny, SwiftF0 and YIN (the algorithm of `src/engine/pitch-track.js`) on 60 excerpts with exactly known pitch, as published (with accompaniment) and as a synthetic solo voice over a tanpura on the same pitch. It reports the usual raw pitch accuracy and, for the coach, the error on held notes and on gamaka movement.

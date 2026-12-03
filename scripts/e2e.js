@@ -462,6 +462,16 @@ try {
     await until('document.querySelector(".vc-today") && document.querySelector(".vc-refer")', 'the numbers, and the referral', 15000);
     await js('localStorage.removeItem("vg-vc-fast");');
   });
+  await step('Sing and see: a test voice sings Sa, then holds M1 in Kalyani, and the held M1 is marked', async () => {
+    await js('localStorage.setItem("vg-sing-raga", "mela65");');
+    await go('#/sing'); await until('document.getElementById("s-canvas") && document.getElementById("s-go")', 'the page', 10000);
+    // Sa is the player's C (261.63 Hz) unless changed; the voice holds Sa for 0.8 s, then M1 (5 semitones up)
+    await js('const sa = [261.63,277.18,293.66,311.13,329.63,349.23,369.99,392,415.3,440,466.16,493.88][JSON.parse(localStorage.getItem("vg-sound") || "{}").sa || 0]; const ac = new AudioContext(); await ac.resume(); const dest = ac.createMediaStreamDestination(), o = ac.createOscillator(), g = ac.createGain(); g.gain.value = 0.25; o.type = "sawtooth"; o.frequency.setValueAtTime(sa, ac.currentTime); o.frequency.setValueAtTime(sa * Math.pow(2, 5 / 12), ac.currentTime + 0.8); o.connect(g).connect(dest); o.start(); navigator.mediaDevices.getUserMedia = async () => dest.stream; document.getElementById("s-drone").checked = false; document.getElementById("s-go").click();');
+    await until('/Listening/.test(document.getElementById("s-cap").textContent)', 'listening');
+    await until('/M1, held/.test(document.getElementById("s-held").textContent)', 'the held M1 marked', 10000);
+    await js('document.getElementById("s-go").click();');
+    await until('/Stopped/.test(document.getElementById("s-cap").textContent)', 'stopped');
+  });
   await step('phrase review: hear a phrase, give a verdict, and a suggestion is read as the file reads it', async () => {
     await go('#/review/begada'); await until('document.querySelector(".rv-ph")', 'the phrases', 15000);
     await js('document.querySelector(".rv-ph [data-v=right]").click();');

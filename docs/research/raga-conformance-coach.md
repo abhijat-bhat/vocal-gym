@@ -1,0 +1,435 @@
+# Raga conformance coach: literature review, data and plan
+
+Scope: four ragas only, for now: **Mayamalavagowla** (mela 15), **Mohanam** (janya of 28), **Kharaharapriya** (mela 22) and **Kalyani** (mela 65, Mechakalyani). The goal is a pitch tracker that follows what a singer sings, on any Sa, and a model that flags where an alapana leaves the raga.
+
+Written 3 December 2026. The set first had Dheerasankarabharanam and Kamavardhini in place of Kalyani and Kharaharapriya; the same day it was changed to these four. Those two stay in the data as contrast ragas: each differs from one of the four in a single swara (section 2.1). It builds on "Literature survey B" and "Proposed method: raga conformance coach" in `web/research-plan/index.html`, which this does not repeat; what is new here is checked against the datasets themselves.
+
+---
+
+## 1. Summary
+
+1. **Conformance is not recognition.** Closed-set raga recognition is saturated (about 95% on CompMusic subsets, per the research plan's survey; a Hugging Face classifier reports 99.6% validation accuracy on eight ragas [D8]). None of it says where a singer went wrong. The coach knows the raga, because the singer chose it; its job is to find the moments that do not belong to it, and say why.
+2. **"Any Sa" is solved by representation, not by learning.** Convert pitch to cents relative to the singer's Sa, and every later model is independent of the tonic by construction. Vocal Gym plays the drone, so it knows the Sa the singer chose; an automatic tonic check (about 90–93% accurate in published work [P10][P11]) only has to confirm it and catch drift.
+3. **No dataset has labelled raga mistakes in these four ragas.** The only public mistake-labelled singing set (M3, [P7]) is Hindustani-style beginner imitation, not alapana. But most hard errors sound like a neighbouring raga, and the data has professionals singing those neighbours. So the model learns from **correct singing of the chosen raga and its neighbours**, with synthetic edits only for the gaps, and **you sing a small set of deliberate mistakes only to test it** (section 7.0).
+4. **Correct professional singing is available, and openly licensed.** The CompMusic Raga Recognition dataset has **12 concert recordings in each of the four ragas**, and 12 in each of their allied ragas, with pitch contours and tonic, under CC BY 4.0 (checked in its own files, section 5.1). That is 48 recordings, about 12 hours of voiced pitch, without needing the restricted audio.
+5. **The four ragas cover every swara variant a beginner confuses.** Mohanam's five swaras are all in Kalyani (Kalyani adds M2 and N3); Kharaharapriya and Kalyani differ in G, M and N; Mayamalavagowla differs from Kalyani in R, M and D and from Kharaharapriya in R, G, D and N. Each of the four also has a contrast raga in the data one swara away: Mayamalavagowla–Kamavardhini (M), Kalyani–Sankarabharanam (M), Kharaharapriya–Harikambhoji (G). Most hard errors are a swara one semitone from where the raga places it, or a varjya swara in Mohanam.
+6. **Recommended system (section 7.1):** a pretrained pitch tracker (benchmark RMVPE, FTANet-Carnatic and PESTO on your voice) and cents above Sa, then two views of the contour. Held notes are read as swaras and checked by rules from `data/raga-profiles.json` and the measured intonation of each raga. Everything in movement is judged, without transcribing it, by a raga contrast model (the pretrained Carnatic encoder RISE, fine-tuned) that flags a moment when a neighbouring raga explains it better than the chosen one, and names that raga. A full Melodyne-style transcription is not used to judge, because swaras sung in gamaka cannot be labelled reliably enough (section 7.0). Everything trains on pitch sequences, so a Colab T4 is more than enough.
+7. **Your recordings are needed**, mainly for (a) your correct singing, so your own gamakas are not flagged, (b) the pitch-tracker benchmark on your voice, and (c) a small test set of real mistakes. The recording protocol is in section 8.
+
+---
+
+## 2. The task, made precise
+
+What a "mistake in a raga alapana" can mean, from most to least objective:
+
+| Class | What happened | Example in these ragas | Objectivity |
+| --- | --- | --- | --- |
+| **Wrong swarasthana** | A swara sung at the raga's neighbouring variant | M1 for M2 in Kalyani (sounds Sankarabharanam); G3 for G2 in Kharaharapriya (sounds Harikambhoji) | High |
+| **Varjya swara** | A swara the raga omits | Any M or N in Mohanam | High |
+| **Intonation** | Right swarasthana, but sharp or flat beyond tolerance | G3 sung 40 cents flat on a held note | Medium (teachers differ: 12 vs about 22 cents in [P7]) |
+| **Allied-raga drift** | Legal swaras, but the phrase belongs to a neighbour | Yamuna Kalyani's "G M1 R" in Kalyani; Mohanam that leans on M2 and N3 (Mohanakalyani) | Medium |
+| **Gamaka or nyasa style** | Right swaras, wrong treatment | A long plain hold on R, G or D in Mayamalavagowla; staying long on P in Kalyani | Low (bani-dependent) |
+
+The plan below targets the first three classes first, then drift, and leaves style to teacher-labelled data later.
+
+### 2.1 Hard errors for each raga, from the profiles
+
+Swaras and soft rules are from `data/raga-profiles.json` (source ids in brackets are the profile's). Cents are the 12-tone reference positions above Sa, used only to name the neighbour; real Carnatic intonation differs from them and should be learnt from data.
+
+| Raga | Swaras | Neighbouring wrong swaras (one semitone off) | Soft rules in the profile | Allied ragas the profile names |
+| --- | --- | --- | --- | --- |
+| Mayamalavagowla | S R1 G3 M1 P D1 N3 | R2, G2, **M2** (gives Kamavardhini), D2, N2 | No long plain holds on R, G, D; no bold M–P gamaka [S40] | Kamavardhini (only M differs), Saveri, Malahari, Sankarabharanam (converse G–M relationship) |
+| Mohanam | S R2 G3 P D2 | **Any M or N** (varjya; M2 and N3 lean towards Kalyani); R1, G2, D1 | None sourced; plain straight runs evoke Bhupali; keep R strong (a jiva) [S148][S175] | Bhupali, Deshkar, Hamsadhwani, Shivaranjani, Mohanakalyani, Bilahari |
+| Kharaharapriya | S R2 G2 M1 P D2 N2 | R1, **G3** (gives Harikambhoji), M2 (gives Hemavati), D1, **N3** | None sourced. R, G, D and N are both jiva and nyasa swaras; swaras may be sung "with or without gamakam" [S52][S47] | Abheri, Sriranjani, Darbar, Kapi, Madhyamavati, Sri, Mukhari, Reetigowla [S160][S154][S47]; Hemavati (only M differs) |
+| Kalyani | S R2 G3 M2 P D2 N3 | R1, G2, **M1** (gives Sankarabharanam), D1, N2 | Hard in the profile: do not stay long on P (about one karvai), no S P S P alternation [S133]. G is a moving note, not a plain one [S144] | Yamuna Kalyani (anya M1 in "G M1 R"; keep M2 audible) [S146]; Mohanakalyani, Saranga, Hamir Kalyani [S133]; Sankarabharanam (only M differs) |
+
+Two notes on the sources. **Kharaharapriya has the thinnest profile of the four**: four phrases of low confidence, no avoid list and no gamaka per swara, so its rules are only its swaras; its soft and drift checks will lean on the data more than on the profile, and the profile is worth strengthening (with sources) before the drift model is built. **Kalyani's P rule is about time**: "about one karvai" assumes a tala, which an alapana does not have, so in alapana it can only be a soft check with a threshold measured from the professional recordings.
+
+The most useful contrasts, and the first experiments, are the **single-swara pairs**: M1/M2 (Kalyani against Sankarabharanam, Mayamalavagowla against Kamavardhini) and G2/G3 (Kharaharapriya against Harikambhoji, and against Mohanam and Kalyani).
+
+### 2.2 Why gamaka makes this hard
+
+A Carnatic contour crosses neighbouring swarasthanas all the time without any mistake. In Mayamalavagowla, R usually oscillates with S and G against a held M [S40]; in Kalyani, G is oscillated to g(r) or (m)g and in descent each note is flicked from the one above [S144]. A detector that marks every frame outside the raga's scale will flag correct singing constantly. Two consequences follow:
+
+- **Judge held notes and stationary points, not raw frames.** The established segmentation is the constant-pitch note: pitch staying within about 0.3 semitone of its mean for at least about 80 ms [P13], plus the turning points of gamakas, whose precision is lower (about 20 cents on held notes, about 60 on turning points [P14]).
+- **Do not constrain the transcription to the raga.** A decoder that may only output the raga's swaras, as SwaraScribe does on purpose [T3], hides exactly the errors we want. Decode against all twelve positions, then compare with the raga. The gap between the free decode and a raga-constrained decode is itself a conformance score (section 6.3).
+
+---
+
+## 3. Pitch tracking for Carnatic singing
+
+| Model | What it is | Strengths for this task | Weaknesses | Availability |
+| --- | --- | --- | --- | --- |
+| **FTANet-Carnatic** [P1] | FTANet trained on Saraga-Carnatic-Melody-Synth | The only tracker trained on Carnatic vocal pitch; the authors report it beats the heuristic extractors used before | Returns no confidence (so no voicing threshold) [T4] | `compiam`, `melody:ftanet-carnatic` |
+| **RMVPE** [P2] | Vocal pitch from polyphonic music, about 90M parameters | Built for singing over accompaniment, so robust to the drone | Large for a phone | Weights on Hugging Face (RVC project), ONNX package `rmvpe-onnx` [T5] |
+| **PESTO** [P3] | Self-supervised, transposition-equivariant | Very small, under 10 ms latency, streaming; good for the app | Evaluated on general singing and speech, not Carnatic | `pesto-pitch` (pip) |
+| **CREPE** [P4] | Supervised CNN on 1200-bin pitch | Long-standing baseline; `torchcrepe` | Slower than the newer models | Weights on Hugging Face via `torchcrepe` |
+| **FCPE** [P5], **SwiftF0** [P6] | 2025 fast trackers (10.6M and about 96K parameters) | SwiftF0 reported more robust than CREPE at 10 dB SNR | No Carnatic evaluation | GitHub, ONNX |
+| Melodia / PMM | Heuristic predominant-melody extraction | What Saraga and CompMusic pitch files use | Octave errors, violin leakage | Essentia |
+
+There is no published head-to-head on Carnatic singing for these models. One community table puts RMVPE ahead of PESTO and CREPE, but on speech (PTDB-TUG), so it does not settle the question [T5].
+
+**Recommendation.** Benchmark FTANet-Carnatic, RMVPE and PESTO on (a) the test split of Saraga-Carnatic-Melody-Synth (5 artists, about 390 minutes, exact pitch by construction [D2]) and (b) ten minutes of your own singing. Use a hop of 10 ms or less: gamakas are fast, and ornamental detail is typically under 400 ms [P13]. Do not fine-tune at first. If your voice needs it later, copy the SCMS method: resynthesise your recordings on their own extracted pitch with a harmonic model, which gives audio whose pitch is known exactly, then fine-tune on it [P1].
+
+---
+
+## 4. Singing on any Sa
+
+There are three routes, and they combine.
+
+1. **The singer declares Sa.** Vocal Gym plays the tanpura, so it already knows the Sa the singer chose (C, C#, D or anything else). Pitch is converted to cents above that Sa: `c = 1200 · log2(f / Sa)`. M3 uses the same normalisation, octave-folded as `log2(p/s) mod 1` [P7]. Keep the octave here rather than folding it: range rules and octave-specific checks (such as Kalyani's P check, measured on madhya P in section 9.2) need it.
+2. **The system checks the Sa.** Tonic identification is a solved problem for concert audio: about 93% for the multipitch method [P10], about 90% on average across six datasets in the comparative study, with Carnatic generally easier than Hindustani [P11]. In a practice app the job is smaller: confirm the declared Sa from the voice's own pitch histogram, and correct a small drift. SwaraScribe shifts its grid when the estimated drift reaches 12 cents, reporting a 28.5-cent mean error reduced to 2.1 on a voice sung 30 cents sharp [T3]. That approach is worth copying.
+3. **Train on representations that cannot see the Sa.** Every model below consumes cents relative to Sa, never Hz or audio. A model trained on a singer in D then works unchanged for a singer in G#. Augment training with small global offsets (±15 cents) so it tolerates a voice slightly off the drone, and with octave shifts so men's and women's ranges look alike.
+
+Pitch-free alternatives exist (CNNs on mel-spectrograms that need neither pitch nor tonic [P12]), but they recognise ragas; they cannot point to a wrong swara, and they would have to learn tonic invariance from data we do not have.
+
+---
+
+## 5. Datasets
+
+### 5.1 What exists for these four ragas (checked)
+
+The counts below were read from each dataset's own metadata files (the CompMusic and Saraga archives were read remotely, entry by entry, without downloading them).
+
+| Dataset | Size | Mayamalavagowla | Mohanam | Kharaharapriya | Kalyani | What it gives | Licence and access |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| **CompMusic Raga Recognition, Carnatic** [D1] | 480 concert recordings, 40 ragas × 12, 124 h | **12** | **12** | **12** | **12** | Pitch contour (raw and post-processed), tonic and fine tonic, flat-note (nyas) segments, tani (percussion solo) segments | Features: **CC BY 4.0, open** (3.6 GB zip). Audio: restricted, on request |
+| **Saraga Carnatic 1.5** [D3] | 249 recordings, 52.7 h, 168 multitrack | **0** | 4 | 2 | 4 | Pitch (mix and vocal stem), tonic, sections, sama, phrases | CC BY-NC-SA 4.0 (Zenodo); 14.4 GB |
+| Saraga-Carnatic-Melody-Synth [D2] | 2,460 × 30 s, about 20.6 h | from Saraga | — | — | — | Resynthesised vocals with **exact** pitch | CC BY 4.0, 24 GB |
+| `sarayusapa/carnatic-ragas` (Hugging Face) [D8] | 3,891 × 20 s, 8 ragas | **708 clips (about 3.9 h)** | 0 | **690 clips (about 3.8 h)** | **526 clips (about 2.9 h)** | Audio and Sa (`shruti_hz`) | **No licence, no stated source.** Evaluation only |
+| Sanidha [D4] | 5 concerts, about 8 h, isolated stems, alapana timestamps | not listed | not listed | not listed | not listed | Studio multitrack, video, Melodia pitch | CC BY 4.0 |
+| Carnatic Varnam [D5] | 28 solo vocal recordings, 7 varnams in 7 ragas, 5 singers | raga names not given on the page | | | | Tala cycles, notation | CC BY-NC-ND 4.0 |
+| M3 (Kumar et al.) [P7][D7] | 501 learner + 155 teacher files, about 7.3 h | — | — | — | — | **The only public mistake labels** (pitch, amplitude, pronunciation, timing) | Zenodo 8332078 |
+| Svara-forms annotations [P15] | 1,530 hand-labelled svaras, one Bhairavi performance | — | — | — | — | Svara boundaries on a real gamaka-rich contour | GitHub |
+| Vocal Gym repertoire (this repo) | 1,549 notated compositions | about 13 | about 43 | about 14 | about 35 | Notation only, credited to its site | Not for training (see `CLAUDE.md`) |
+
+The CompMusic set also holds **contrast and allied ragas**, each with 12 recordings: the single-swara neighbours Sankarabharanam (Kalyani with M1), Kamavardhini (Mayamalavagowla with M2) and Harikambhoji (Kharaharapriya with G3, and Mohanam's parent); Kharaharapriya's janyas Sriranjani, Kapi, Madhyamavati, Sri, Mukhari and Ritigaula; and Bilahari, Purvikalyani, Saveri and Gaula. Phrases of an allied raga sung by professionals are the best possible "realistic mistake" material for drift detection. Hemavati and Yamuna Kalyani, which the profiles also name, are not in the dataset.
+
+### 5.2 What this means
+
+- **Correct singing, professional:** enough for all four ragas, from CompMusic, under an open licence. Caveats: the contours come from concert mixes, so violin answers and some octave errors are in them; they are mostly kritis with alapanas, not alapanas alone; and 12 performances per raga means a limited number of artists.
+- **Correct singing, a learner's voice:** none. The Hugging Face clips (Mayamalavagowla, Kharaharapriya, Kalyani) cannot be used to train anything shipped until their source and licence are known.
+- **Mistakes:** none labelled in these ragas. The commonest ones are covered by the neighbouring ragas' recordings; the rest come from synthetic edits, and a small real test set from you (sections 7.0 and 8).
+- **Licences:** CompMusic features (CC BY 4.0) can feed a product. Saraga and its derivatives marked NC are fine for research but not for a commercial model.
+
+---
+
+## 6. Related work on judging singing against a raga
+
+### 6.1 Mistake detection in pedagogy
+
+**Kumar, Jaiswal, Singh and Arora (2026)** [P7] is the closest work. Learners imitate a teacher; experts mark the start, end and type of each mistake. Pitch comes from Praat (60 ms window, 10 ms hop), normalised to the tonic; the models are rule-based thresholds, CNN, CRNN and TCN; evaluation is frame F1 and event F1 with a 200 ms collar. Findings that matter here:
+
+- Learned models beat rules clearly. For pitch mistakes, frame F1 is 61.7 (rules) against 79.5 (TCN on pitch) for one teacher, and 65.1 against 87.2 for the other.
+- **Localising whole events is still hard**: the best event F1 is 52.9 and 58.8.
+- Pitch contours beat chroma, provided the tonic normalisation is reliable.
+- **Tolerance is teacher-specific.** The best rule thresholds were about 22 cents for one teacher and 12 for the other. Models move between teachers at a cost of 2 to 13 points.
+- Limits stated by the authors: imitation only (there is a reference to compare against), no improvisation, and no timing errors.
+
+An alapana has no reference performance. The coach therefore needs a model of the raga in place of a teacher's take, which is where sections 6.2 and 6.3 come in. Reddy and Rao (2017) score sargam against ideal note ratios, notes only, with no raga grammar [P8].
+
+### 6.2 Modelling what is outside a raga
+
+- **Raga verification** (Dutta, Sekhar and Murthy 2015): "is this raga X?" against a cohort of similar ragas, with about 12% error over 17 ragas [P16]. This is the right framing for drift: compare the chosen raga with its allied cohort.
+- **The ungrammatical** (Ganguli and Rao 2017, 2018): renditions of an allied raga are treated as ungrammatical performances of the target, and a distributional model of the tonal hierarchy is tuned to separate allied pairs [P17][P18]. That is Hindustani and recording-level, but the idea of using allied ragas as negatives carries over directly, and section 5.1 shows the allied data exists for our four.
+- **ShrutiSense** (2025): a finite-state transducer that maps pitch sequences into a raga's grammar, 91.3% accurate on corrupted sequences [P9]. It is Hindustani, on synthetic data only, needs the tonic, and handles gamaka and meend poorly. Its design point is still useful: a grammar that **prohibits** illegal transitions, with a cost that trades pitch fidelity against grammar. Turned around, the cost of the cheapest legal path measures how far the sung line is from the raga.
+
+### 6.3 Raga likelihood as a score
+
+Combining those ideas gives the drift detector. Over a window of 3 to 5 seconds, compute the posterior of the chosen raga against its allied cohort from a model trained on the 40 CompMusic ragas. When the posterior of the chosen raga falls and an allied raga's rises, flag the window and **name the raga it sounds like** ("this phrase leans towards Kalyani: M2"). That explanation is what makes a flag useful to a student, and it is the "allied-raga drift as the explanation" idea already in the research plan.
+
+### 6.4 Transcription into swaras
+
+Stationary-point and constant-pitch segmentation [P13][P14]; an HMM of attack, sustain and decay identifying gamakas at 75.9% [P19]; deep clustering of svara forms and coarticulation [P15]; and a 2025 dynamic-programming framework for contour segmentation and note labels (ALPACA, MIT) [P20]. The coach needs only a coarse version: held segments with a cents value, and gamaka segments with their range.
+
+---
+
+## 7. Proposed system
+
+Two design questions decide the system. Both were reviewed against the literature on 3 December 2026, after the baseline of section 9.
+
+### 7.0 Two design questions
+
+**(a) Can a model trained only on correct singing find the mistakes by itself?**
+
+Partly, and not on its own. The evidence:
+
+- **One-class and likelihood models flag what is unusual, not what is wrong.** A model of correct singing can score how expected each moment is (the information content of a note, as in IDyOM's models of melodic expectation [P25]), and anomaly detectors are often trained on normal data only [P21]. But likelihood alone is an unreliable detector: deep generative models trained on one distribution can give *higher* likelihood to data from another [P23]. Two fixes work better: comparing likelihoods (a ratio between models) instead of reading one alone, and showing the model some examples of outliers during training, which improves detection even of outlier types it never saw ("outlier exposure" [P24]).
+- **An alapana is improvised.** A good singer constantly sings phrases nobody sang in the training data. A novelty detector would flag those as often as real mistakes, and 12 concerts per raga cannot cover the space of correct phrases. Novelty can only be a weak signal here, never a flag on its own.
+- **Synthetic mistakes help, but do not replace real ones.** In the closest study that detects mistakes without a score (piano, ISMIR 2023 [P22]), a detector trained on real labelled mistakes reached F = 0.78 on sight-reading data. Pretraining on synthetic mistakes and then fine-tuning reached only 0.62. On harder everyday performances, adding synthetic mistakes or pretraining on 260 hours of correct playing raised F from 0.33 to 0.38, against a ceiling of 0.43 set by how much people agree with each other. The authors report that their synthetic mistakes "sound unnatural": real learners hesitate and recover in ways a random edit does not. Polytune [P26] likewise builds its training sets by injecting errors into correct recordings and reaches an error-detection F1 of 64.1%.
+- **What the singer is "wrong towards" is usually another raga.** In Carnatic music most hard errors are a swara the raga does not use, and that swara is exactly what a neighbouring raga uses. Allied ragas have been used as examples of the ungrammatical before [P17]. Our data has natural, professionally sung examples of the commonest mistakes (section 5.1), with real gamakas, which no synthetic edit can match:
+
+| A mistake in… | …sounds like | Professional recordings of it in the data |
+| --- | --- | --- |
+| Kalyani with M1 | Sankarabharanam | 12 |
+| Mayamalavagowla with M2 | Kamavardhini | 12 |
+| Kharaharapriya with G3 | Harikambhoji | 12 |
+| Mohanam with M2 and N3 | Kalyani | 12 (also one of the four) |
+| Mohanam with M1 and N2 | Harikambhoji | 12 |
+| Kharaharapriya drifting into a janya | Sri, Sriranjani, Madhyamavati, Ritigaula, Mukhari, Kapi | 12 each |
+
+So the answer is: **train on correct singing, of the chosen raga and of its neighbours**. The model learns what each raga's movements look like and flags a moment when the chosen raga explains it worse than a neighbour does. That is a likelihood ratio (the reliable form, [P23]), its "outliers" are real singing [P24], and every flag comes with an explanation ("this M sounds like Sankarabharanam"). Synthetic edits fill only the gaps the neighbours do not cover (intonation, and swara slips with no raga in the data, such as G2 or N2 in Kalyani). **Your own mistakes are needed only as a small test set**, to measure the system and set its thresholds, not to teach it every kind of error (section 8.2).
+
+**(b) Should the pitch be transcribed into swaras, as Melodyne does, and then checked?**
+
+Only where the transcription is reliable. Melodyne cuts a contour into notes, each with one pitch. Carnatic singing does not divide that way:
+
+- A swara is often sung as movement, not as a pitch: the same swara can be performed in many ways [P15], and an octave-folded pitch histogram has "significant values between the musical notes due to gamakas", while a histogram of constant-pitch notes alone shows sharp peaks at the raga's swaras [P13][P14].
+- Precision differs by kind of segment: held notes are sung precisely (mean error about ±3 cents across durations in [P27]), while the turning points of gamakas are far less precise (about 60 cents against 20 [P14]).
+- The best automatic svara labelling of gamaka-laden singing needs annotated training data and context: a context-aware model reached a svara F1 of 84.9% on 2,077 expert annotations of two Bhairavi performances, up from 78.3% without context [P28]. One wrong label in six would flood a learner with false flags if every label were judged.
+- Our baseline shows the same thing from the other side (section 9.1): judged on held notes, the rules almost never flag professionals (0.10 to 0.32 a minute), but they miss swaras sung in movement (Kalyani's M2 is held for 22 seconds in 221 minutes) and they misread a gamaka that pauses at a neighbouring position (Kharaharapriya's G2).
+
+So the system keeps **two representations**: swaras only for held notes (where a "Melodyne blob" is trustworthy and the rules are explainable), and **the continuous contour** for everything in movement, judged by a learned model that never has to name each swara. A pretrained Carnatic encoder exists for exactly this: RISE, a raga-independent svara encoder trained contrastively on unannotated Carnatic pitch contours (MIT licence, weights released) [P29][T6]. Fine-tuned for svara labels it improves F1 on all seven ragas of the Carnatic Varnam set, and for phrase retrieval it reaches a mean average precision of 69.78% [P28][P29]. Generative models of the contour itself also exist (GaMaDHaNi, Hindustani, about 120 hours [P30]), and are a later option for richer likelihoods.
+
+### 7.1 The final design
+
+```
+singer ─► pitch tracker ─► cents above Sa ─┬─► held notes (≥ 0.15 s) ─► A. rules and intonation ────────────┐
+          (benchmarked     (declared Sa,   │    as swaras                (profiles, measured positions)      │
+           on your voice)   checked)       │                                                                 ├─► flags: time, swara,
+                                           └─► contour windows ───────► B. raga contrast model ──────────────┤    type, and the raga
+                                               (2–4 s, overlapping)       (chosen raga vs neighbours)        │    it sounds like
+                                                                        C. novelty score (weak, never alone) ┘
+the same contour is drawn for the singer on the swara grid (the "Melodyne" view), with flags on it
+```
+
+**A. Rules and intonation on held notes** (built; section 9). A held segment within 35 cents of a position the raga does not have is a hard flag; held swaras are compared with the raga's measured positions and spreads (section 9.2) for intonation; the profiles' soft rules (a long plain hold on R, G or D in Mayamalavagowla, a long P in Kalyani) are soft flags. Explainable, and nearly silent on correct singing.
+
+**B. Raga contrast model on the continuous contour** (next). The RISE encoder, or a small TCN if RISE does not transfer, over 2–4 s windows of cents above Sa, with a head that scores each window for the 17 ragas in the data. For the chosen raga *r* and each neighbour *n*, the flag score is the log ratio log p(n | window) − log p(r | window). A window that every raga explains equally (one without M, say, for Kalyani against Sankarabharanam) scores zero, so nothing is flagged; a window whose M only Sankarabharanam explains scores high, and the flag names Sankarabharanam and the M. Training:
+
+- **Correct singing of all 17 ragas** from CompMusic, labelled only by recording (no per-window labels needed), with recordings held out by artist.
+- **Outlier exposure from synthetic edits**, for the gaps: a held or passing swara moved to its unused neighbour (keeping its gamaka shape), held notes detuned by 20 to 60 cents. Used as extra training, never as the only source, because of [P22].
+- **Your correct singing**, so that your own gamakas count as correct.
+
+**C. A novelty score**: how unexpected a window is under the chosen raga's model alone. It never flags by itself, because an alapana is meant to be new; it only raises the confidence of a flag from A or B.
+
+All of this works on cents above Sa, so it is the same for any Sa (section 4).
+
+**What it can be tested on before your recordings arrive.** Hold out whole CompMusic recordings: for Kalyani against Sankarabharanam, Mayamalavagowla against Kamavardhini and Kharaharapriya against Harikambhoji, do windows containing the differing swara score high, and windows without it score near zero? Then splice a Sankarabharanam phrase into a held-out Kalyani alapana at the same Sa and register, and check that the flag lands on it.
+
+### 7.2 Using Hugging Face, within a T4
+
+| Need | Hugging Face piece |
+| --- | --- |
+| Pitch model weights | RMVPE and CREPE weights on the Hub [T5]; `compiam` for FTANet-Carnatic |
+| Contour encoder | RISE `encoder.pth` (MIT) [T6], mirrored to a private Hub model repo with its licence and citation, then fine-tuned |
+| Your recordings | A **private** dataset repo (`datasets` with the `Audio` feature), versioned, with labels as a sidecar column |
+| Training | PyTorch with `accelerate` (fp16 on the T4); push checkpoints to a private model repo after each epoch, so a dropped Colab session loses nothing |
+| Optional audio embeddings | `m-a-p/MERT-v1-95M` via `transformers`, for the later gamaka-style class only; not needed for classes 1–4 |
+| Demo for a teacher | A private Gradio Space |
+| Into Vocal Gym | Export the contrast model to ONNX and run it in the browser with `onnxruntime-web`, so recordings stay on the device, as with Voice Check |
+
+Compute is not the constraint. Pitch extraction is a one-off pass over the audio, cached as small `.npy` files; the RISE encoder is about 37 MB of weights, and fine-tuning it (or training a small TCN of about 10⁵ parameters instead) on cached contour windows takes minutes to an hour on a T4. Only optional fine-tuning of RMVPE, or MERT embeddings, needs the GPU in earnest, and both fit in 16 GB with fp16.
+
+### 7.3 Evaluation
+
+- Split by **session and by take**, never by random chunks of the same take (otherwise the model sees the same performance in train and test).
+- Report frame F1 and event F1 with a 200 ms collar (comparable to [P7]), and recall for each error class.
+- Report **false alarms per minute on correct alapana**, both yours and the professionals'. A coach that flags correct gamakas will not be trusted, so this is the number to protect.
+- **Sa invariance test:** the same metrics on your takes in different Sa's should not differ.
+- Proposed targets (goals, not results): hard errors held 250 ms or more, recall at least 0.9; false alarms at most 1 per minute of correct alapana.
+
+### 7.4 Milestones
+
+1. **Before any recording** (done, 3 December 2026; section 9): download the CompMusic features, extract the four ragas and their allied ragas, build the cents-and-segments pipeline and the rule detector, and measure its false alarms on professional singing.
+2. **The raga contrast model on CompMusic alone** (no recordings needed): fine-tune RISE on the 17 ragas, then run the tests at the end of section 7.1 (held-out recordings, the three single-swara pairs, spliced phrases).
+3. **First batch of your recordings (Mohanam first:** its varjya errors are the easiest to label): benchmark the pitch trackers on your voice; run the rules and the contrast model on your correct singing (false alarms) and your deliberate mistakes (detection).
+4. **Synthetic edits for the gaps** and the novelty score, if the tests show they are needed.
+5. **Into the app** (ONNX), and a teacher's review of a sample of flags, which also gives a tolerance profile per teacher [P7].
+
+---
+
+## 8. What to record, and how
+
+Your recordings do three jobs: **your correct gamakas**, so the model learns they are not errors; the **pitch-tracker benchmark on your voice**; and a **small test set of real mistakes**. You do not need to sing every kind of error: the model learns the commonest ones from professionals singing the neighbouring ragas (section 7.0). Quality and labels matter more than hours.
+
+### 8.1 Equipment and settings
+
+- **Format:** WAV, 48 kHz (44.1 is fine), 24-bit (16 is fine), **mono**, uncompressed. No MP3, AAC or Opus, not even from a messaging app.
+- **Microphone:** anything decent and the same one every time. A phone works if its recorder writes WAV and you **turn off noise suppression, automatic gain and voice enhancement**. Keep the mic 15–25 cm from your mouth, slightly off-axis, at the same position every take.
+- **Room:** quiet, soft furnishings, no fan or air-conditioning noise, no reverberant bathroom acoustics.
+- **Level:** peaks between −12 and −6 dBFS. Never clip. Do not normalise, compress, pitch-correct or denoise afterwards; send the raw files.
+- **Drone:** for most takes, the tanpura **in earphones**, so the recording is your voice alone. For about one take in five, play it **through a speaker** in the room, as the app will, so the model learns to cope with it. Note the Sa of every take (name and Hz, for example "D, 293.66 Hz").
+- **No other accompaniment:** no violin, mridangam or shruti box beyond the tanpura.
+- Start each take with 3 seconds of silence (room noise), then sing. **Do not speak** in the takes; put the details in the file name and the sheet.
+
+### 8.2 What to sing, per raga
+
+| Take type | Content | Amount per raga | Notes |
+| --- | --- | --- | --- |
+| **Scale** | Arohana–avarohana, slow then medium, three times; then each swara held for about 3 s, plain | 2 takes | Gives clean intonation references for your voice |
+| **Alapana (correct)** | Full alapanas of varied length (2 to 8 minutes) and shape: some staying in madhya, some exploring mandra and tara | **45–60 min** | The main material. Sing them as you would for a teacher |
+| **Composition** | A geetham, varnam or kriti you know, or its pallavi and a few sangatis | 1–2 takes | Phrases in a fixed form, useful for testing |
+| **Deliberate mistakes** | Alapana phrases with planted errors (list below), about one error every 15–30 s, the rest sung correctly | **about 10 min** | Only to test and set thresholds, so a few of each listed kind is enough. Label every planted error (section 8.3) |
+| **Hard-but-correct** | Phrases with heavy gamaka that a naive detector might flag (for example Mayamalavagowla's G against a held M, Kharaharapriya's G2 swinging towards M, Kalyani's G oscillated to (m)g) | 5 min | Teaches the model what not to flag |
+| **Other Sa** | Two of the correct alapanas again at a Sa about 2–3 semitones higher and lower than your usual | 2 takes | Tests that the model is Sa-independent |
+
+Minimum to start: one raga (Mohanam), 30 minutes correct, 5–10 minutes of mistakes. Full target: about 1.25 hours per raga, about 5 hours in all, nearly all of it correct singing, recorded across several days (voices change from day to day, and the model should see that).
+
+**Mistakes to plant** (from section 2.1):
+
+- **Mayamalavagowla:** M2 for M1 (in held notes and in runs); R2 for R1; D2 for D1; a long plain hold on G or D; a Sankarabharanam-style M–P gamaka.
+- **Mohanam:** an M2 or N3 inserted in passing and held (towards Kalyani), and separately an M1 or N2; R1 or D1 slips; a long stretch of plain, gamaka-less straight runs.
+- **Kharaharapriya:** G3 for G2 (towards Harikambhoji); N3 for N2; M2 for M1; R1 or D1 slips. Sing some of them on its nyasa swaras R, G, D and N, where a held wrong note is most exposed.
+- **Kalyani:** M1 for M2, held and in passing (towards Sankarabharanam), and Yamuna Kalyani's "G M1 R"; G2 or N2 slips; G held plain and long; staying long on P; S P S P alternation.
+- **Intonation, in any raga:** a held swara deliberately about 25 cents and about 50 cents sharp or flat (note which).
+
+Mix the sizes: some errors on a held note, some brief in passing, because the brief ones are the hard ones.
+
+### 8.3 Labels
+
+- **File names:** `raga_type_sa_take_date.wav`, for example `mohanam_alapana_D_t03_2026-12-08.wav`, `kalyani_mistakes_D_t01_2026-12-09.wav`.
+- **A sheet** (CSV), one row per file: file, raga, take type, Sa name, Sa in Hz, drone (earphones or speaker), mic, notes.
+- **Mistake labels** in Audacity: open the take, add a label track, select each error from start to end, and type a code, then export the labels (File → Export → Labels) as a `.txt` beside the WAV:
+
+  | Code | Meaning | Example label |
+  | --- | --- | --- |
+  | `SW` | Wrong swarasthana | `SW M2 for M1` |
+  | `VJ` | Varjya swara | `VJ N3` |
+  | `IN` | Intonation | `IN G3 +50` |
+  | `DR` | Allied-raga drift | `DR Purvikalyani` |
+  | `GM` | Gamaka or nyasa style | `GM kampita G` |
+  | `ACC` | An accidental slip you noticed in a "correct" take | `ACC D2 for D1` |
+
+- Mark from the start of the wrong note to its end; a tolerance of a tenth of a second either side is fine.
+- If a teacher can listen to 20–30 minutes and mark what they would correct, that gives a second opinion and a tolerance profile [P7].
+
+### 8.4 Sharing and consent
+
+Upload the WAVs, label files and the sheet to a private Hugging Face dataset repo, or a shared folder. They stay yours: decide now whether they may ever be released (for example as part of the planned Vocal Gym corpus) and under which licence, and write that in the sheet. One singer is enough to build and test the system, but not to show that it generalises; later, a few other singers (different voices, both sexes, different banis) should record the same protocol, at least for the test set.
+
+---
+
+## 9. First results: the rule baseline on CompMusic
+
+Code and steps: `research/conformance/` (its README). Data: 204 CompMusic recordings, 12 in each of 17 ragas: the four, the three single-swara contrasts (Kamavardhini, Sankarabharanam, Harikambhoji), Kharaharapriya's janyas (Sri, Sriranjani, Madhyamavati, Ritigaula, Mukhari, Kapi) and Bilahari, Purvikalyani, Saveri and Gaula. They were read out of the features archive (218 MB of its 3.6 GB) and give about 2,540 minutes of voiced pitch once tani spans are removed. Each contour is converted to cents above the recording's own fine tonic, smoothed with a 5-frame median, and cut into held segments (within 30 cents of the running mean for at least 80 ms). A segment is flagged when it sits within 35 cents of a position the raga does not have; one further from every position is counted as ambiguous and not flagged. Run on 3 December 2026.
+
+### 9.1 False alarms and detection
+
+Flags per minute of voiced singing, held 0.15 s or more. Rows are the raga sung; columns are the rules checked. The diagonal (bold) is false alarms on correct professional singing.
+
+| Sung \ Rules | Mayamalavagowla | Mohanam | Kharaharapriya | Kalyani |
+| --- | --- | --- | --- | --- |
+| **Mayamalavagowla** | **0.10** | 16.05 | 3.70 | 15.71 |
+| **Mohanam** | 12.47 | **0.28** | 8.41 | 0.17 |
+| **Kharaharapriya** | 31.77 | 9.99 | **0.32** | 9.97 |
+| **Kalyani** | 7.36 | 4.18 | 9.06 | **0.21** |
+| Kamavardhini (Mayamalavagowla with M2) | 1.29 | 5.78 | 9.08 | 3.38 |
+| Sankarabharanam (Kalyani with M1) | 3.87 | 2.45 | 15.55 | 2.17 |
+| Harikambhoji (Kharaharapriya with G3) | 20.41 | 3.00 | 9.54 | 2.86 |
+| Sri | 15.60 | 4.79 | 0.36 | 4.74 |
+| Sriranjani | 25.77 | 9.40 | 0.59 | 9.28 |
+| Madhyamavati | 13.17 | 5.84 | 0.49 | 5.68 |
+| Ritigaula | 23.67 | 28.25 | 0.32 | 28.22 |
+| Mukhari | 21.69 | 9.39 | 3.31 | 9.33 |
+| Kapi | 15.26 | 19.89 | 9.56 | 15.98 |
+| Bilahari | 10.71 | 2.18 | 10.79 | 1.90 |
+| Purvikalyani | 5.59 | 2.96 | 8.36 | 1.74 |
+| Saveri | 0.12 | 4.46 | 4.70 | 4.42 |
+| Gaula | 0.12 | 10.52 | 2.31 | 9.93 |
+
+False alarms on each raga's own recordings, by minimum hold, and held segments between two positions (not flagged):
+
+| Raga | ≥ 0.08 s | ≥ 0.15 s | ≥ 0.25 s | ≥ 0.40 s | Between positions, ≥ 0.15 s |
+| --- | --- | --- | --- | --- | --- |
+| Mayamalavagowla | 1.22 | 0.10 | 0.01 | 0.01 | 0.04 |
+| Mohanam | 4.04 | 0.28 | 0.01 | 0.00 | 0.76 |
+| Kharaharapriya | 2.15 | 0.32 | 0.09 | 0.05 | 0.38 |
+| Kalyani | 2.85 | 0.21 | 0.04 | 0.01 | 0.21 |
+
+What this shows:
+
+- **Held-note rules are nearly silent on correct singing** from 0.15 s up: one false alarm every 3 to 10 minutes at 0.15 s, and for three of the four ragas one every 25 to 100 minutes at 0.25 s. They are spread across recordings, not caused by one bad file.
+- **Kharaharapriya has the most false alarms, and they fall slowest with hold length** (0.05 a minute even at 0.40 s). Nearly all are held notes at the G3 position (18.4 s in total, against 2.2 s for the next cause). The contour shows why (`out/kharaharapriya_g3_flag.png`, Nedunuri Krishnamurthy, "Chakkani Raja", 762–782 s): its G2 is sung with a wide gamaka towards M, swinging between about 1,420 and 1,700 cents in the upper octave, and at 771.6 s it rests for a moment at 1,590 cents, the G3 position, before descending. A rule that sees only held notes calls that G3. **In Kharaharapriya, G2 against G3 cannot be decided from a single held point**; it needs the shape of the movement around it.
+- The other false alarms: in Kalyani, mostly R2 sung flat (read as R1); in Mohanam, a held N3 (possibly D2 reaching up towards S, which its profile describes, S174) and G3 or D2 sung very flat (read as G2 and D1); in Mayamalavagowla, R1 sung sharp (read as R2).
+- **The rules catch a foreign swara that professionals hold**: Mayamalavagowla's held M1 and D1 against Kalyani's rules (15.7 a minute), Harikambhoji's held G3 against Kharaharapriya's (9.5, against 0.32 false alarms).
+- **They cannot see a wrong swara that is not held.** Two of the three single-swara contrasts are hardly separated: Kamavardhini against Mayamalavagowla's rules gives 1.29, and Sankarabharanam against Kalyani's gives 2.17, while Sankarabharanam against Kharaharapriya's gives 15.55. Professionals hold M1 often in Mayamalavagowla (480 s over the 12 recordings) and Sankarabharanam (118 s), but **hold M2 almost never: 52 s in Kamavardhini and 22 s in Kalyani over 221 minutes**. Kalyani's M2 lives inside movement, so a learner singing M1 for it in passing would mostly go unflagged. M1 against M2 in movement (Kalyani against Sankarabharanam, Mayamalavagowla against Kamavardhini) is the learned detector's first task, with G2 against G3 in Kharaharapriya's gamaka the second.
+- **A raga whose swaras are a subset is invisible to swara rules**, as expected: Mohanam against Kalyani's rules gives 0.17, and Kharaharapriya's janyas Sri, Sriranjani, Madhyamavati and Ritigaula against Kharaharapriya's give 0.32 to 0.59, the false-alarm level. Those are not wrong swaras for a Kharaharapriya singer; whether a phrase drifted into Sri or Madhyamavati is a question for the phrase-level raga posterior (detector C). Mukhari (D1) and Kapi (G3, N3) are partly caught through their anya swaras.
+
+### 9.2 Where the swaras sit
+
+Duration-weighted median of held segments, in cents from the 12-tone position, with the interquartile range and total held time over the 12 recordings.
+
+| Raga | S | R | G | M | P | D | N |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Mayamalavagowla | −2 (894 s) | R1 −19 [−33, 0] (18 s) | G3 −5 [−15, +4] (112 s) | M1 −5 [−14, +3] (480 s) | +4 (750 s) | D1 −22 [−32, −6] (18 s) | N3 +24 [+14, +38] (12 s) |
+| Mohanam | −2 (1,450 s) | R2 +2 [−7, +11] (234 s) | G3 −14 [−23, −8] (568 s) | — | −1 (898 s) | D2 −5 [−15, +5] (359 s) | — |
+| Kharaharapriya | −1 (1,817 s) | R2 +2 [−5, +9] (1,502 s) | G2 −18 [−29, −7] (200 s) | M1 −6 [−14, 0] (339 s) | 0 (873 s) | D2 −6 [−14, +4] (1,203 s) | N2 −21 [−30, −11] (300 s) |
+| Kalyani | −1 (1,633 s) | R2 +8 [0, +14] (398 s) | G3 −8 [−15, −1] (394 s) | M2 +15 [+2, +32] (22 s) | +1 (1,063 s) | D2 +4 [−4, +14] (95 s) | N3 +15 [+6, +23] (351 s) |
+
+- The held swaras are not at equal-tempered positions, and not in the same place in every raga: G3 is 5 to 14 cents flat, Kharaharapriya's G2 and N2 about 20 cents flat, and N3 is sharp (15 to 24 cents) in both Mayamalavagowla and Kalyani. An intonation check must use these per-raga positions and spreads, not equal temperament.
+- The held time agrees with the profiles. Kharaharapriya holds R and D for 25 and 20 minutes (its jiva and nyasa swaras are R, G, D and N, S52). Kalyani holds N3 for six minutes but M2 for 22 seconds (N "very prominent and often used as a nyasa", S143). Mayamalavagowla holds R, D and N for seconds in total but M for eight minutes (S40).
+- **Kalyani's P rule** ("do not remain too long on panchamam", S133): its madhya P holds look like the other ragas' (median 0.16 s; 99% under 1.17 s, against 1.24 to 2.13 s in the other three; 1.4% over a second). A soft flag for a madhya P held past about 1.2 s matches what professionals do. These durations are lower bounds, because a long note with vibrato wider than 30 cents is split into several segments.
+
+### 9.3 Next
+
+- The rules are the explainable first layer: minimum hold 0.15 s, a 35-cent margin, the per-raga positions above for intonation, and the Kalyani P check as a soft flag.
+- The raga contrast model (section 7.1, B) comes next, tested first on M1 against M2 in movement (Kalyani against Sankarabharanam, Mayamalavagowla against Kamavardhini), then on G2 against G3 in Kharaharapriya's gamaka (against Harikambhoji).
+- Kharaharapriya's profile should get sourced phrases and gamaka notes before the drift model is built, because its janyas are only separable at phrase level.
+
+---
+
+## 10. Risks and open questions
+
+- **One voice.** A model trained mostly on one singer may treat that singer's habits as the raga. The CompMusic professionals and other singers' test takes are the check.
+- **Gamaka against error.** The boundary between a wide gamaka and a wrong swara is exactly where teachers disagree [P7]. Hard flags should require a held segment; brief excursions should only ever be soft.
+- **Concert pitch data.** The CompMusic contours were extracted from mixes and include violin and octave errors. Use the tani segments to cut percussion solos, and check a sample by ear.
+- **Tolerance.** There is no single correct cents threshold; it should be a setting, defaulting to a measured value and later adjustable per teacher.
+- **Not verified here:** the raga names in the Carnatic Varnam and Sanidha datasets (not on their pages), and the source and licence of the Hugging Face clips.
+
+---
+
+## References
+
+**Papers**
+
+- [P1] G. Plaja-Roglans, T. Nuttall, L. Pearson, X. Serra, M. Miron, "Repertoire-Specific Vocal Pitch Data Generation for Improved Melodic Analysis of Carnatic Music", TISMIR 6(1), 2023. https://transactions.ismir.net/articles/10.5334/tismir.137
+- [P2] RMVPE: H. Wei et al., "RMVPE: A Robust Model for Vocal Pitch Estimation in Polyphonic Music", Interspeech 2023. https://arxiv.org/abs/2306.15412
+- [P3] A. Riou et al., "PESTO: Pitch Estimation with Self-supervised Transposition-equivariant Objective", ISMIR 2023. https://arxiv.org/abs/2309.02265
+- [P4] J. W. Kim, J. Salamon, P. Li, J. P. Bello, "CREPE: A Convolutional Representation for Pitch Estimation", ICASSP 2018. https://arxiv.org/abs/1802.06182
+- [P5] "FCPE: A Fast Context-based Pitch Estimation Model", 2025. https://arxiv.org/abs/2509.15140
+- [P6] "SwiftF0: Fast and Accurate Monophonic Pitch Detection", 2025. https://arxiv.org/abs/2508.18440
+- [P7] S. Kumar, S. Jaiswal, P. Singh, V. Arora, "Automatic Detection and Analysis of Singing Mistakes for Music Pedagogy", 2026. https://arxiv.org/abs/2602.06917 (code: https://github.com/madhavlab/2023_narottam_engine)
+- [P8] M. Gurunath Reddy, K. S. Rao, "Automatic Evaluation of Hindustani Learner's SARGAM Practice", EUSIPCO 2017.
+- [P9] "ShrutiSense: Microtonal Modeling and Correction in Indian Classical Music", 2025. https://arxiv.org/abs/2508.01498
+- [P10] J. Salamon, S. Gulati, X. Serra, "A Multipitch Approach to Tonic Identification in Indian Classical Music", ISMIR 2012. https://archives.ismir.net/ismir2012/paper/000499.pdf
+- [P11] S. Gulati et al., "Automatic Tonic Identification in Indian Art Music: Approaches and Evaluation", JNMR 43(1), 2014. https://repositori.upf.edu/items/573ae738-e42e-441a-9323-cd37b1de0d83/full
+- [P12] CNN raga recognition on mel-spectrogram and modgdgram without pitch extraction, Circuits, Systems, and Signal Processing, 2023. https://link.springer.com/article/10.1007/s00034-023-02301-w
+- [P13] Gamaka and stable-note model, constant-pitch notes at 0.3 semitone and 80 ms, ISMIR 2017. https://archives.ismir.net/ismir2017/paper/000082.pdf
+- [P14] V. S. Viraraghavan, A. Pal, R. Aravind, H. A. Murthy, "State-Based Transcription of Components of Carnatic Music", ICASSP 2020 (precision figures as cited in the research plan).
+- [P15] "Svara-forms and coarticulation in Carnatic music: an investigation using deep clustering", DLfM 2024. https://dl.acm.org/doi/10.1145/3660570.3660580
+- [P16] S. Dutta, K. Sekhar PV, H. A. Murthy, "Raga Verification in Carnatic Music Using Longest Common Segment Set", ISMIR 2015.
+- [P17] K. K. Ganguli, P. Rao, "Towards Computational Modeling of the Ungrammatical in a Raga Performance", ISMIR 2017. https://archives.ismir.net/ismir2017/paper/000089.pdf
+- [P18] K. K. Ganguli, P. Rao, "On the Distributional Representation of Ragas: Experiments with Allied Raga Pairs", TISMIR 1(1), 2018. https://doi.org/10.5334/tismir.11
+- [P19] Vyas, Suma, Koolagudi, Guruprasad, "Identifying gamakas in Carnatic music", 2015. https://idr.nitk.ac.in/handle/123456789/8232
+- [P20] Parthasarathi, ALPACA (dynamic programming for contour segmentation and transcription), MIT thesis, 2025. https://dspace.mit.edu/handle/1721.1/164659
+- [P21] M. Salehi et al., "A Unified Survey on Anomaly, Novelty, Open-Set, and Out-of-Distribution Detection: Solutions and Future Challenges", TMLR 2022. https://arxiv.org/abs/2110.14051
+- [P22] A. Morsi, K. Tatsumi, A. Maezawa, T. Fujishima, X. Serra, "Sounds out of Pläce? Score-Independent Detection of Conspicuous Mistakes in Piano Performances", ISMIR 2023. https://archives.ismir.net/ismir2023/paper/000041.pdf
+- [P23] E. Nalisnick, A. Matsukawa, Y. W. Teh, D. Gorur, B. Lakshminarayanan, "Do Deep Generative Models Know What They Don't Know?", ICLR 2019. https://arxiv.org/abs/1810.09136
+- [P24] D. Hendrycks, M. Mazeika, T. Dietterich, "Deep Anomaly Detection with Outlier Exposure", ICLR 2019. https://arxiv.org/abs/1812.04606
+- [P25] M. T. Pearce, "The Construction and Evaluation of Statistical Models of Melodic Structure in Music Perception and Composition" (IDyOM), PhD thesis, City University London, 2005.
+- [P26] B. S.-H. Chou et al., "Detecting Music Performance Errors with Transformers" (Polytune), AAAI 2025. https://arxiv.org/abs/2501.02030
+- [P27] V. S. Viraraghavan, R. Aravind, H. A. Murthy, "Precision of Sung Notes in Carnatic Music", ISMIR 2018. https://ismir2018.ismir.net/doc/pdfs/120_Paper.pdf
+- [P28] V. Vijayan, "Svaras in Space: Representation Learning of Svaras in Carnatic Music", MSc thesis, Universitat Pompeu Fabra, 2026 (ContextGRU; RISE). https://zenodo.org/records/23192675
+- [P29] V. Vijayan, T. Nuttall, X. Serra, "A Rāga Independent Encoder for Svara Representation in Carnatic Music", DLfM 2026. https://dl.acm.org/doi/10.1145/3815723.3815730
+- [P30] N. Shikarpur et al., "Hierarchical Generative Modeling of Melodic Vocal Contours in Hindustani Classical Music" (GaMaDHaNi), ISMIR 2024. https://arxiv.org/abs/2408.12658
+
+**Datasets**
+
+- [D1] CompMusic Indian Art Music Raga Recognition Dataset: features https://zenodo.org/records/7278506 (CC BY 4.0), audio https://zenodo.org/doi/10.5281/zenodo.7278510 (restricted); description https://compmusic.upf.edu/node/328. Raga counts read from `RagaDataset/Carnatic/_info_/` in the features archive.
+- [D2] Saraga-Carnatic-Melody-Synth. https://zenodo.org/records/5553925
+- [D3] Saraga 1.5. https://zenodo.org/records/4301737 ; https://mtg.github.io/saraga/ . Raga counts read from the recordings' metadata JSON in `saraga1.5_carnatic.zip`; 65 of 249 recordings have no raga in their metadata.
+- [D4] Sanidha. https://arxiv.org/abs/2501.06959 ; https://ccml.gtcmt.gatech.edu/data/Sanidha
+- [D5] Carnatic Varnam Dataset. https://zenodo.org/records/7726167
+- [D6] Carnatic Kriti Dataset (melody only). https://compmusic.upf.edu/node/320
+- [D7] M3. https://zenodo.org/records/8332078
+- [D8] `sarayusapa/carnatic-ragas` (https://huggingface.co/datasets/sarayusapa/carnatic-ragas) and the classifier trained on it, `sarayusapa/sam-carnatic` (https://huggingface.co/sarayusapa/sam-carnatic). Counts from the Hugging Face datasets-server statistics.
+
+**Tools**
+
+- [T1] compIAM. https://github.com/MTG/compIAM
+- [T2] mirdata loaders for `compmusic_raga` and `saraga_carnatic`. https://mirdata.readthedocs.io
+- [T3] SwaraScribe (YIN pitch, raga-constrained Viterbi, tonic drift correction; source public, not licensed for reuse). https://github.com/vinoth4v/swarascribe
+- [T4] compIAM issue: FTANet-Carnatic returns no confidence. https://www.github.com/MTG/compIAM/issues/88
+- [T5] RMVPE ONNX and weights on Hugging Face. https://huggingface.co/Scicom-intl/rmvpe-onnx ; https://pypi.org/project/rmvpe-onnx/
+- [T6] RISE (Raga Independent Svara Encoder), MTG, MIT licence; pretrained `checkpoints/encoder.pth`. https://github.com/MTG/RISE

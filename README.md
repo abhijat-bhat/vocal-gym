@@ -166,6 +166,7 @@ vocal-gym/
 │   │   ├── melakarta.js         the melakarta and katapayadi explorer: names, numbers, chakras, swaras (v0.8.7)
 │   │   ├── korvai/index.js      the korvai and tihai arithmetic: frames, moras, series, korvais, chakradars, trikaala (v0.8)
 │   │   ├── repertoire.js        the repertoire's notation, ragas from printed scales, the site's tala names, the play plan (v0.9)
+│   │   ├── pitch-track.js       pitch following (YIN, live or whole), held notes, and the held-note rule for a raga (v0.12)
 │   │   ├── sollu.js             sollukattu vocabulary, aliases, idiom test
 │   │   └── jathi/
 │   │       ├── generator.js     jathi generator
@@ -182,7 +183,9 @@ vocal-gym/
 │   ├── research/gamaka-papers.md   what the papers in research/ add to the renderer (v0.6)
 │   ├── research/expressive-voice.md   the sung voice for kalpana and alankara (v0.6)
 │   ├── research/kalpana-structure.md   what a kalpana round is, from the literature, and why v0.6 rounds lacked it
+│   ├── research/raga-conformance-coach.md   the raga conformance coach: literature, data, the chosen design and its results (v0.12)
 │   └── plans/kalpana-v0.3.md, kalpana-v0.4.md, gamaka-audio.md   the plans
+├── research/conformance/        the coach's research code (Python): CompMusic and Saraga data, the rule baseline, the contrast model, the pitch-tracker benchmark, a Colab notebook
 ├── examples/*.jathi             the worked JathiScript examples as files
 ├── test/                        node:test suite: helpers.js and 20 *.test.js files (109 tests)
 ├── web/                         page sources
@@ -207,7 +210,7 @@ vocal-gym/
 ├── app/                         the web app (no build step): index.html, manifest.webmanifest, sw.js (offline), icons/
 │   ├── css/app.css              tokens, components, and the Kolam Threshold's layers (DESIGN.md)
 │   ├── js/main.js, api.js, ui.js, audio.js, session.js, fx.js   routing, the API client, UI helpers, playback, the practice session, motion
-│   └── js/pages/                one module per page: home, practice, repertoire, account, alankara, kalpana, korvai, melakarta, judge, learn
+│   └── js/pages/                one module per page: home, practice, repertoire, account, alankara, kalpana, korvai, melakarta, judge, learn, voice-check, review, sing
 ├── server/db.js, auth.js, practice.js   the accounts database (SQLite), logins and practice (v0.8.7)
 ├── server/edits.js              a singer's corrections to the repertoire, and the log of them (v0.9.1)
 ├── var/vocal-gym.db             the accounts database (created on first use; not in git)
@@ -1257,6 +1260,19 @@ All of these are in `E.korvai` (the module `src/engine/korvai/index.js`); the fi
 | `constantTotal({ f, p, form, u, g })`, `constantTotalPlan(opts, variant)` | Methods A and B: a new korvai with the same total |
 | `halfTihais(T)`, `doubledFrame(frame)`, `chakkardarSolutions(T, { halves })`, `chakkardarPlan(frame, sol)`, `drift(L, C, g)`, `gcd`, `lcm` | Half-pulse gaps, the chakkardar and drift (graha-bheda, nadai-bheda) |
 
+### Pitch following and held notes (v0.12)
+
+The first piece of the raga conformance coach (`docs/research/raga-conformance-coach.md`). Browser-safe, and the same input gives the same output.
+
+| Function | Does |
+| --- | --- |
+| `trackPitch(samples, sampleRate, opts)` | YIN on audio decimated to about 24 kHz, 50 ms windows every 10 ms: `{ hop, times, hz, clarity }`, with `hz` 0 where unvoiced. `PITCH_DEFAULTS` holds the settings |
+| `new PitchFollower(sampleRate, opts).push(chunk)` | The same, live: push microphone chunks of any size; each push returns the frames completed, with times from the first sample. It gives exactly `trackPitch`'s frames |
+| `toCents(hz, sa)`, `medianSmooth(cents, k)` | Cents above the singer's Sa (NaN where unvoiced), and a k-frame median within voiced runs |
+| `heldNotes(times, cents, { tol, minDur })` | Constant-pitch notes: within 30 cents of their running mean for at least 80 ms |
+| `positionOf(cents)`, `POSITION_NAMES` | Octave, position 0–11, name and distance from the 12-tone position |
+| `readHeld(notes, positions, { minHold, margin })`, `ragaPositions(raga)` | The held-note rule: a note held 0.15 s or more within 35 cents of a position the raga does not use is `'foreign'`; one further from every position is `'between'`. `HELD_DEFAULTS` holds the settings, measured on 204 concert recordings |
+
 
 ---
 
@@ -1447,6 +1463,8 @@ Some rows are not a plain cycle, and the importer marks them: a lead-in (first c
 **Corrections at import (v0.9.1).** A swara cannot be both lower and upper, so in `‘N’D` the `’` stands for `‘` on the next swara, however long the run. A `’` with no swara before it (`S ’N`, `,’P`) is `‘` on the swara after it, and `”` is `’`. The marks are read across a cell's runs, so one on the far side of an underline's edge stays with its swara. There are 371 such slips, in 142 compositions, and `--report` lists them all. Left as written, because the intent is not clear: `S‘` (7), `.` for a karvai (8), and rows with a letter that is not a swara (about 6, not imported as notes).
 
 **Voice Check (v0.11).** `#/voice`. The browser records one step at a time with its own processing turned off, decodes it and measures it with `measureStep`; only numbers reach the server (`server/voice-check.js`). A recording stays on the device, in IndexedDB, only if the singer ticks the box. Nothing judges the numbers yet. `docs/ethics-protocol.md` is a draft, and no research data may be collected until a committee has approved it.
+
+**Sing and see (v0.12).** `#/sing`. The singer picks a raga and Sa and sings with the drone; the page follows the microphone with the engine's `PitchFollower` and draws the line on the raga's swaras, a page of 12 seconds at a time that turns when full. Held notes on a swara the raga does not use are marked and listed (`readHeld`). Nothing is recorded, kept or uploaded. It judges held notes only: swaras sung in movement wait for the contrast model, which is still in research (`docs/research/raga-conformance-coach.md`, sections 7 and 9).
 
 **The look (v0.10).** `DESIGN.md` describes the Kolam Threshold. Each player's tala keeper is `liveKolam` in `app/js/kolam-view.js`, drawn from `src/engine/kolam.js`. The home page's scene is `app/js/threshold3d.js`: WebGL2 with no library, the same figure laid in rice flour by the same clock, and the drawn kolam beneath it for any device it cannot reach. The Melakartas page has a carved wheel of the 72 ragas, `app/js/mela-wheel.js`, in step with the table through the explorer's new `onSelect` option. `localStorage['vg-3d'] = 'force'` keeps either on a slow GPU, for screenshots.
 
