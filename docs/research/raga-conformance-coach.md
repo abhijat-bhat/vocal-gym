@@ -355,7 +355,7 @@ What this shows:
 
 ### 9.2 Where the swaras sit
 
-Duration-weighted median of held segments, in cents from the 12-tone position, with the interquartile range and total held time over the 12 recordings.
+Duration-weighted median of held segments, in cents from the 12-tone position, with the interquartile range and total held time over the 12 recordings. These are now in the four ragas' profiles (`intonation`, swaras held 5 s or more in all) and shown in Sing and see beside each swara.
 
 | Raga | S | R | G | M | P | D | N |
 | --- | --- | --- | --- | --- | --- | --- | --- |

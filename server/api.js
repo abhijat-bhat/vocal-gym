@@ -57,7 +57,18 @@ function ragaInfo(r) {
     swaras: pcs.map(pc => ({ pc, t: swara(r, pc, true), short: swara(r, pc, false), name: swaraName(r, pc) })),
     // v0.11: the raga's walk, where it zig-zags; aro and avaro stay in order of pitch for the keys
     krama: r.krama ? { aro: r.krama.aro.map(p => swara(r, p, true)), avaro: r.krama.avaro.map(p => swara(r, p, true)) } : null,
-    count: pcs.length
+    count: pcs.length,
+    // v0.12: where concert singers hold each swara (measured; for Sing and see), or null
+    intonation: intonationInfo(r)
+  };
+}
+function intonationInfo(r) {
+  const pr = E.getProfile(r.id);
+  if (!pr || !pr.intonation) return null;
+  const src = E.getSource(pr.intonation.source);
+  return {
+    source: src ? src.title : pr.intonation.source,
+    swaras: Object.entries(pr.intonation.swaras).map(([pc, v]) => ({ pc: +pc, median: v[0], q25: v[1], q75: v[2], heldSec: v[3] }))
   };
 }
 /* what the direction check means for this raga */

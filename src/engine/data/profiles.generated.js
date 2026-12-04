@@ -600,7 +600,8 @@ export default {
       {"id":"mela15#15","pitches":[12,13,16,17,16,13,12,11,8,7,8,11,13,12,11,8,7,5,4,5,4,1,0,-1],"durs":[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],"type":"connective","weight":0.64,"octaveCertain":false,"source":"S55"}
     ],
     exceptions: [],
-    avoid: []
+    avoid: [],
+    intonation: {"source":"S266","swaras":{"0":[-1.7,-7.1,4.2,894.3],"1":[-18.8,-33.1,-0.2,17.6],"4":[-4.9,-15.1,4.3,112.2],"5":[-4.8,-14.4,2.8,480],"7":[4.5,-1.4,10.4,749.8],"8":[-22.2,-32.5,-6.4,17.9],"11":[24.5,14.3,38.1,12.3]}}
   },
   "mela16": {
     landing: [0,1,5,7], avoidLanding: [],
@@ -751,7 +752,8 @@ export default {
       {"id":"mela22#3","pitches":[10,9,7,5,10,9,10,9,7,9,10,12,14,15,14,12,10],"durs":[1,1,1,2,1,1,1,2,1,1,1,1,1,1,1,1,1],"type":"dattu","weight":0.64,"octaveCertain":false,"source":"S58"}
     ],
     exceptions: [],
-    avoid: []
+    avoid: [],
+    intonation: {"source":"S266","swaras":{"0":[-1.1,-6.8,3.2,1817.1],"2":[2,-5.3,8.9,1502.4],"3":[-18,-29.2,-6.9,200.4],"5":[-6,-13.5,0.5,338.8],"7":[0.4,-4.4,4.8,873],"9":[-6.3,-14.4,3.8,1202.6],"10":[-20.8,-29.8,-11.3,300.2]}}
   },
   "mela23": {
     landing: [0,2,7], avoidLanding: [],
@@ -1596,7 +1598,8 @@ export default {
     exceptions: [],
     avoid: [
       {"pitches":[0,7,0,7],"strength":"hard"}
-    ]
+    ],
+    intonation: {"source":"S266","swaras":{"0":[-1,-6.3,3.5,1632.9],"2":[8,0.4,14.1,397.9],"4":[-8.1,-14.6,-0.8,394.3],"6":[14.8,2.5,32.5,22.2],"7":[1,-6.5,8,1063.3],"9":[4.5,-4.2,13.7,94.8],"11":[15.4,6,23,351.1]}}
   },
   "mela66": {
     landing: [0,7], avoidLanding: [],
@@ -1788,7 +1791,8 @@ export default {
       {"id":"mohanam#15","pitches":[0,0,2,-3,0],"durs":[2,1,2,2,1],"type":"ending","weight":0.8,"octaveCertain":true,"source":"S162"}
     ],
     exceptions: [],
-    avoid: []
+    avoid: [],
+    intonation: {"source":"S266","swaras":{"0":[-2.2,-6.4,2.8,1450.5],"2":[2.1,-7.3,11.2,234.5],"4":[-14.4,-23.2,-7.5,568.2],"7":[-0.9,-7.3,4.6,898.3],"9":[-5.2,-15.4,5.4,359.2]}}
   },
   "mukhari": {
     landing: [0,7], avoidLanding: [],
@@ -2106,5 +2110,6 @@ export const SOURCES = {
   S262: {"title":"Carnatic Music Notations: shrI gAyathrI dEvi","url":"https://carnaticnotations.blogspot.com/2024/08/shri-gayathri-devi-gamanashrama.html","reliability":"medium"},
   S263: {"title":"Carnatic Music Notations: kalAvathi","url":"https://carnaticnotations.blogspot.com/2025/11/kalavathi-kanthamani-adi-cuddalore-m.html","reliability":"medium"},
   S264: {"title":"Carnatic Music Notations: mAra rathi priyam","url":"https://carnaticnotations.blogspot.com/2024/02/mara-rathi-priyam-rathipriya-adi.html","reliability":"medium"},
-  S265: {"title":"Carnatic Music Notations: jyothiswaroopiNi paripooraNi","url":"https://carnaticnotations.blogspot.com/2023/06/jyothiswaroopini-paripoorani-varnam.html","reliability":"medium"}
+  S265: {"title":"Carnatic Music Notations: jyothiswaroopiNi paripooraNi","url":"https://carnaticnotations.blogspot.com/2023/06/jyothiswaroopini-paripoorani-varnam.html","reliability":"medium"},
+  S266: {"title":"CompMusic Indian Art Music Raga Recognition Dataset (features): held-note intonation measured by Vocal Gym","url":"https://zenodo.org/records/7278506","reliability":"high"}
 };

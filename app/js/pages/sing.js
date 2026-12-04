@@ -2,7 +2,9 @@
    uploaded or kept. The pitch follower and the held-note rule are the engine's (src/engine/pitch-track.js), the same rule the
    research measured on 120 concert recordings (docs/research/raga-conformance-coach.md, section 9): a note held 0.15 s or more
    on a swara the raga does not use is marked. Swaras sung in movement are not judged yet; the model for that is in research.
-   The only thing that moves is the line, drawn by the voice across a fixed page of swaras, which turns when it is full. */
+   The only thing that moves is the line, drawn by the voice across a fixed page of swaras, which turns when it is full.
+   v0.12: where the raga's profile has measured intonation (concert singers' held swaras, data/raga-profiles.json), a small
+   bar beside each swara shows the middle half of where they hold it, and the singer's own held swaras are listed against it. */
 import { PitchFollower, medianSmooth, heldNotes, readHeld } from '/engine/pitch-track.js';
 import { droneFor, audioNow, saHz, settings, setSetting, SA, stop as stopAudio } from '../audio.js';
 import { pageHead, esc, $, ragaPicker } from '../ui.js';
@@ -27,14 +29,16 @@ export function mount(root, meta) {
     '<figure class="sing-view"><canvas id="s-canvas" aria-label="Your pitch, drawn on the swaras of the raga"></canvas>' +
     '<figcaption class="hint" id="s-cap">Sing with the drone in earphones. A drone from a speaker reaches the microphone and the line goes wrong, so without earphones turn the drone off.</figcaption></figure>' +
     '<section class="sing-held" aria-live="polite"><h2>Held notes outside the raga</h2><div id="s-held"><p class="muted">None yet.</p></div>' +
-    '<p class="muted">Only held notes are checked: a note held for 0.15 seconds or more, within 35 cents of a swara the raga does not use. Notes sung in movement, gamakas and phrases are not judged here yet, and a mark is a question to listen for, not a verdict.</p></section></div>';
+    '<p class="muted">Only held notes are checked: a note held for 0.15 seconds or more, within 35 cents of a swara the raga does not use. Notes sung in movement, gamakas and phrases are not judged here yet, and a mark is a question to listen for, not a verdict.</p></section>' +
+    '<section class="sing-held sing-inton" aria-live="polite"><h2>Where you hold the swaras</h2><div id="s-inton"></div></section></div>';
 
   const canvas = $('#s-canvas', root), ctx2d = canvas.getContext('2d');
   $('#s-sa', root).value = settings.sa;
   $('#s-sa', root).onchange = e => { setSetting('sa', +e.target.value); base = null; dirty = true; };
-  ragaPicker($('#s-raga', root), ragas, raga.id, id => { raga = ragas.find(r => r.id === id); try { localStorage.setItem('vg-sing-raga', id); } catch (e) { /* not kept */ } dirty = true; drawNow(); });
+  ragaPicker($('#s-raga', root), ragas, raga.id, id => { raga = ragas.find(r => r.id === id); try { localStorage.setItem('vg-sing-raga', id); } catch (e) { /* not kept */ } dirty = true; drawNow(); listHeld(); listInton(); });
 
   const positions = () => raga.swaras.map(s => s.pc);
+  const measured = () => new Map(((raga.intonation && raga.intonation.swaras) || []).map(v => [v.pc, v]));
   const token = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || '#888';
 
   /* ---- the picture: a page of the line on the raga's swaras ---- */
@@ -50,7 +54,7 @@ export function mount(root, meta) {
     const fg = token('--fg'), line = token('--line'), line2 = token('--line-2'), muted = token('--muted'), bad = token('--bad');
     ctx2d.clearRect(0, 0, w, h);
     ctx2d.font = '500 13px "Hind Madurai", system-ui, sans-serif'; ctx2d.textBaseline = 'middle';
-    const inRaga = new Set(positions());
+    const inRaga = new Set(positions()), inton = measured();
     for (let k = Math.ceil(lo / 100); k <= Math.floor(hi / 100); k++) {
       const pc = ((k % 12) + 12) % 12, on = inRaga.has(pc), yy = y(k * 100);
       ctx2d.strokeStyle = on ? line2 : line; ctx2d.lineWidth = on ? 1.2 : 1; ctx2d.setLineDash(on ? [] : [2, 4]);
@@ -59,6 +63,11 @@ export function mount(root, meta) {
         const oct = Math.floor(k / 12) - (base || 0), label = raga.swaras.find(s => s.pc === pc).t;
         ctx2d.fillStyle = pc === 0 ? fg : muted;
         ctx2d.fillText(label + (oct < 0 ? '·' : oct > 0 ? '′' : ''), 6, yy);
+        const m = inton.get(pc);   // concert singers' middle half, and their median, beside the swara
+        if (m) {
+          ctx2d.fillStyle = line2; ctx2d.fillRect(left - 9, y(k * 100 + m.q75), 4, Math.max(2, y(k * 100 + m.q25) - y(k * 100 + m.q75)));
+          ctx2d.fillStyle = muted; ctx2d.fillRect(left - 12, y(k * 100 + m.median) - 1, 10, 2);
+        }
       }
     }
     ctx2d.setLineDash([]);
@@ -95,7 +104,7 @@ export function mount(root, meta) {
     // keep what is settled (older than the recent window), replace the rest
     const from = times.length ? times[0] : 0;
     heard = heard.filter(n => n.end < from).concat(read);
-    listHeld();
+    listHeld(); listInton();
   }
   function listHeld() {
     const out = heard.filter(n => n.flag === 'foreign');
@@ -104,6 +113,27 @@ export function mount(root, meta) {
     const byName = new Map();
     out.forEach(n => byName.set(n.name, (byName.get(n.name) || 0) + 1));
     box.innerHTML = '<ul class="sing-list">' + [...byName].map(([name, k]) => '<li><b>' + esc(name) + '</b>, held ' + k + (k === 1 ? ' time' : ' times') + ' <span class="muted">' + esc(raga.name) + ' does not use ' + esc(name) + '</span></li>').join('') + '</ul>';
+  }
+
+  /* where the singer holds each of the raga's swaras, against where concert singers held it */
+  function listInton() {
+    const box = $('#s-inton', root); if (!box) return;
+    const inton = measured(), byPc = new Map();
+    heard.filter(n => n.inRaga && n.end - n.start >= 0.15).forEach(n => { if (!byPc.has(n.pc)) byPc.set(n.pc, []); byPc.get(n.pc).push(n); });
+    const sign = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(Math.round(v));
+    const about = raga.intonation ? '<p class="muted">The bar beside each swara is where concert singers held it: the middle half of their held notes, and a mark at the middle. Measured on 12 concert recordings of ' + esc(raga.name) + ' (' + esc(raga.intonation.source) + '). A guide to listen against, not a rule: cents are from the equal-tempered position above your Sa.</p>'
+      : '<p class="muted">Concert measurements are shown for Mayamalavagowla, Mohanam, Kharaharapriya and Kalyani. For ' + esc(raga.name) + ', only where you hold each swara is listed.</p>';
+    if (!byPc.size) { box.innerHTML = '<p class="muted">Hold a swara for a moment to see where you sit on it.</p>' + about; return; }
+    const rows = raga.swaras.filter(sw => byPc.has(sw.pc)).map(sw => {
+      const ns = byPc.get(sw.pc), devs = ns.map(n => n.dev).sort((a, b) => a - b), mine = devs[devs.length >> 1], m = inton.get(sw.pc);
+      let cmp = '';
+      if (m) {
+        const where = mine < m.q25 ? 'lower than most of their holds' : mine > m.q75 ? 'higher than most of their holds' : 'within the middle half of their holds';
+        cmp = ' <span class="muted">· concert singers ' + sign(m.median) + ' (' + sign(m.q25) + ' to ' + sign(m.q75) + ')' + (m.heldSec < 30 ? ', from few holds' : '') + ' · ' + where + '</span>';
+      }
+      return '<li><b>' + esc(sw.t) + '</b> you ' + sign(mine) + ' cents, ' + ns.length + (ns.length === 1 ? ' hold' : ' holds') + cmp + '</li>';
+    });
+    box.innerHTML = '<ul class="sing-list sing-inton-list">' + rows.join('') + '</ul>' + about;
   }
 
   function onFrames(fs, rms) {
@@ -170,6 +200,6 @@ export function mount(root, meta) {
   $('#s-go', root).onclick = () => { if (running) finish(); else { stopAudio(); start(); } };
   const onResize = () => drawNow();
   window.addEventListener('resize', onResize);
-  drawNow();
+  drawNow(); listInton();
   return () => { alive = false; release(); window.removeEventListener('resize', onResize); };
 }

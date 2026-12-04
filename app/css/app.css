@@ -1239,4 +1239,6 @@ body.has-sessionbar .result .explain{display:none}
 .sing-list{margin:var(--s3) 0;padding-left:1.1em}
 .sing-list li{margin:var(--s2) 0}
 .sing-list b{color:var(--bad)}
+.sing-inton-list{list-style:none;padding-left:0}
+.sing-inton-list b{color:var(--fg);display:inline-block;min-width:3ch}
 @media (max-width:760px){.sing-bar{grid-template-columns:1fr}.sing-controls{justify-content:flex-start}}
