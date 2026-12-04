@@ -1364,6 +1364,7 @@ var VGEngine = (() => {
     LIB: () => LIB,
     MELA_IAST: () => MELA_IAST,
     MELA_NAMES: () => MELA_NAMES,
+    MODEL_INPUT: () => MODEL_INPUT,
     PDF_ALANKARA: () => PDF_ALANKARA,
     PDF_FAM: () => PDF_FAM,
     PDF_JATI: () => PDF_JATI,
@@ -1406,6 +1407,7 @@ var VGEngine = (() => {
     generateMotif: () => generateMotif,
     getProfile: () => getProfile,
     getSource: () => getSource,
+    gridContour: () => gridContour,
     hamming: () => hamming,
     heldNotes: () => heldNotes,
     idiomatic: () => idiomatic,
@@ -1436,6 +1438,7 @@ var VGEngine = (() => {
     melakarta: () => melakarta,
     melakartaInfo: () => melakartaInfo,
     mod12: () => mod12,
+    modelInput: () => modelInput,
     moraSolutions: () => moraSolutions,
     motifFamiliarity: () => motifFamiliarity,
     motifKey: () => motifKey,
@@ -1451,6 +1454,7 @@ var VGEngine = (() => {
     norm: () => norm,
     notesOutside: () => notesOutside,
     octaveChecks: () => octaveChecks,
+    octaveShift: () => octaveShift,
     offCycle: () => offCycle,
     parseCell: () => parseCell,
     parseInspiration: () => parseInspiration,
@@ -1464,10 +1468,12 @@ var VGEngine = (() => {
     pdfMotif: () => pdfMotif,
     pick: () => pick,
     playPlan: () => playPlan,
+    posInput: () => posInput,
     positionOf: () => positionOf,
     ragaOf: () => ragaOf,
     ragaPositions: () => ragaPositions,
     readHeld: () => readHeld,
+    readModel: () => readModel,
     renderGamaka: () => renderGamaka,
     rhythmPhrases: () => rhythmPhrases,
     rhythmPrompt: () => rhythmPrompt,
@@ -1492,6 +1498,7 @@ var VGEngine = (() => {
     trikaala: () => trikaala,
     unitsPerBeat: () => unitsPerBeat,
     voiceFrames: () => voiceFrames,
+    windowStarts: () => windowStarts,
     withOctave: () => withOctave,
     yatiBlocks: () => yatiBlocks
   });
@@ -8012,6 +8019,103 @@ var VGEngine = (() => {
   }
   function ragaPositions(raga) {
     return [...new Set([...raga.aro || [], ...raga.avaro || []].map((p) => (p % 12 + 12) % 12))].sort((a, b) => a - b);
+  }
+
+  // src/engine/conformance-model.js
+  var MODEL_INPUT = Object.freeze({ grid: 0.01, frames: 300, hop: 100, channels: 6, minVoiced: 0.5, typical: 900, smooth: 5 });
+  function roundHalfEven(x) {
+    const f = Math.floor(x), d = x - f;
+    if (d < 0.5) return f;
+    if (d > 0.5) return f + 1;
+    return f % 2 === 0 ? f : f + 1;
+  }
+  function gridContour(times, hz, sa, opts) {
+    const o = { ...MODEL_INPUT, ...opts || {} }, m = times.length;
+    const n = m ? Math.max(0, Math.ceil(times[m - 1] / o.grid)) : 0;
+    const grid = new Float64Array(n), picked = new Float64Array(n);
+    let j = 0;
+    for (let i = 0; i < n; i++) {
+      const g = i * o.grid;
+      grid[i] = g;
+      while (j < m && times[j] < g) j++;
+      let k = Math.min(j, m - 1);
+      if (k > 0 && Math.abs(times[k - 1] - g) < Math.abs(times[k] - g)) k--;
+      picked[i] = hz[k] > 0 ? hz[k] : 0;
+    }
+    return { grid, cents: medianSmooth(toCents(picked, sa), o.smooth) };
+  }
+  function octaveShift(cents2, typical = MODEL_INPUT.typical) {
+    const v = [];
+    for (const c of cents2) if (!Number.isNaN(c)) v.push(c);
+    if (!v.length) return 0;
+    v.sort((a, b) => a - b);
+    const h = v.length >> 1, med = v.length % 2 ? v[h] : (v[h - 1] + v[h]) / 2;
+    const k = -roundHalfEven((med - typical) / 1200);
+    return k === 0 ? 0 : k;
+  }
+  function windowStarts(cents2, opts) {
+    const o = { ...MODEL_INPUT, ...opts || {} }, out = [];
+    for (let s = 0; s + o.frames <= cents2.length; s += o.hop) {
+      let voiced = 0;
+      for (let i = s; i < s + o.frames; i++) if (!Number.isNaN(cents2[i])) voiced++;
+      if (voiced / o.frames >= o.minVoiced) out.push(s);
+    }
+    return out;
+  }
+  function posInput(cents2, start = 0, frames = MODEL_INPUT.frames, out = new Float32Array(6 * frames), at = 0) {
+    for (let i = 0; i < frames; i++) {
+      const c = cents2[start + i], gap = Number.isNaN(c), c0 = gap ? 0 : c, v = gap ? 0 : 1;
+      const a1 = 2 * Math.PI * c0 / 1200, a2 = 2 * Math.PI * c0 / 100;
+      out[at + i] = c0 / 1200;
+      out[at + frames + i] = gap ? 1 : 0;
+      out[at + 2 * frames + i] = Math.sin(a1) * v;
+      out[at + 3 * frames + i] = Math.cos(a1) * v;
+      out[at + 4 * frames + i] = Math.sin(a2) * v;
+      out[at + 5 * frames + i] = Math.cos(a2) * v;
+    }
+    return out;
+  }
+  function modelInput(cents2, starts, frames = MODEL_INPUT.frames) {
+    const out = new Float32Array(starts.length * 6 * frames);
+    starts.forEach((s, w) => posInput(cents2, s, frames, out, w * 6 * frames));
+    return out;
+  }
+  function readModel({ logp, starts, model, raga, thresholds, grid = MODEL_INPUT.grid, frames = MODEL_INPUT.frames }) {
+    const ragas = model.ragas, nBase = ragas.length, ri = ragas.indexOf(raga);
+    if (ri < 0) throw new Error(`readModel: ${raga} is not one of the model's ragas`);
+    const nClasses = nBase + model.mistakeClasses.length;
+    const row = Array.isArray(logp[0]) || ArrayBuffer.isView(logp[0]) ? (w) => logp[w] : (w) => logp.subarray ? logp.subarray(w * nClasses, (w + 1) * nClasses) : logp.slice(w * nClasses, (w + 1) * nClasses);
+    const nbIdx = (thresholds.neighbours || []).map((j) => ragas.indexOf(j)).filter((j) => j >= 0);
+    const mcs = [];
+    model.mistakeClasses.forEach((m, k) => {
+      if (m.raga === raga) mcs.push({ idx: nBase + k, swara: m.swara });
+    });
+    const events = [], scores = [];
+    let flagged = 0;
+    starts.forEach((st, w) => {
+      const lp = row(w), base = lp[ri];
+      let nb = -Infinity, nbBest = -1, mc = -Infinity, mcBest = -1;
+      for (const j of nbIdx) if (lp[j] - base > nb) nb = lp[j] - base;
+      for (const m of mcs) if (lp[m.idx] - base > mc) mc = lp[m.idx] - base;
+      scores.push({ neighbour: nb, mistake: mc });
+      if (!(nb > thresholds.neighbour || mc > thresholds.mistake)) return;
+      flagged++;
+      const s = st * grid, e = st * grid + frames * grid, mNb = nb - thresholds.neighbour, mMc = mc - thresholds.mistake;
+      let ev;
+      if (mMc >= mNb) {
+        for (let k = 0; k < mcs.length; k++) if (mcBest < 0 || lp[mcs[k].idx] > lp[mcs[mcBest].idx]) mcBest = k;
+        ev = { kind: "mistake", what: mcs[mcBest].swara, score: mMc };
+      } else {
+        for (const j of nbIdx) if (nbBest < 0 || lp[j] > lp[nbBest]) nbBest = j;
+        ev = { kind: "neighbour", what: ragas[nbBest], score: mNb };
+      }
+      const last = events[events.length - 1];
+      if (last && s < last.end) {
+        last.end = e;
+        if (ev.score > last.score) Object.assign(last, ev);
+      } else events.push({ start: s, end: e, source: "model", ...ev });
+    });
+    return { events, windows: starts.length, flagged, scores };
   }
 
   // src/engine/gamaka/constants.js

@@ -75,6 +75,7 @@ node scripts/import-repertoire.js   # re-import the repertoire from the site (da
 | Phrase review for teachers; routines assigned by link | Done, tested; no teacher has used them yet | `app/js/pages/review.js`, `server/review.js`, `server/practice.js` |
 | Personal strain model | Designed; planned (Phase 3) | research plan |
 | Pitch following (YIN, a whole recording or live from the microphone), held notes, and the held-note rule for a raga; Sing and see (`#/sing`), the singer's line on the raga's swaras with held notes outside the raga marked, and where concert singers hold each swara (v0.12) | Done, tested on synthetic signals; benchmarked against four neural trackers on Carnatic singing with known pitch: as accurate on held notes with the drone in earphones, not with it in the microphone | `src/engine/pitch-track.js`, `app/js/pages/sing.js`, `research/conformance/pitch_bench.py` |
+| The raga contrast model's reading of a contour (10 ms grid, octave shift, 3 s windows, its six input channels, the combined flag), for running the model on the device; the model exported to ONNX (v0.12) | Done and matched to the research code step by step; not used by the app until the model is calibrated and fine-tuned on a singer's takes | `src/engine/conformance-model.js`, `research/conformance/export_onnx.py` |
 | Raga conformance coach for Mayamalavagowla, Mohanam, Kharaharapriya and Kalyani: the held-note rule, and a raga contrast model (a TCN over all 40 CompMusic ragas plus twenty synthetic single-swara mistakes, with one combined flag) for what is sung in movement | In research. The rule is measured on 204 concert recordings. At 2% false flags, over four folds, the contrast model catches 32–53% of drift into each raga's closest neighbour and 12–74% of wrong swaras sung in movement, naming the swara; a mistake unlike anything in its training is not caught. On real audio of other singers the rule holds up and the model does not yet, so it waits for a singer's own takes (a recording kit is ready). No learner's recordings yet | `docs/research/raga-conformance-coach.md`, `research/conformance/` |
 | Live intonation feedback against a raga, a swara-name versus pitch check | Designed; planned (Phase 2) | research plan |
 | Kalpana swara tutor that listens to the singer | Designed; planned (Phases 2–3) | research plan |
@@ -169,6 +170,7 @@ vocal-gym/
 │   │   ├── korvai/index.js      the korvai and tihai arithmetic: frames, moras, series, korvais, chakradars, trikaala (v0.8)
 │   │   ├── repertoire.js        the repertoire's notation, ragas from printed scales, the site's tala names, the play plan (v0.9)
 │   │   ├── pitch-track.js       pitch following (YIN, live or whole), held notes, and the held-note rule for a raga (v0.12)
+│   │   ├── conformance-model.js the raga contrast model's input and combined flag, as the research code reads them (v0.12)
 │   │   ├── sollu.js             sollukattu vocabulary, aliases, idiom test
 │   │   └── jathi/
 │   │       ├── generator.js     jathi generator
@@ -1275,6 +1277,15 @@ The first piece of the raga conformance coach (`docs/research/raga-conformance-c
 | `positionOf(cents)`, `POSITION_NAMES` | Octave, position 0–11, name and distance from the 12-tone position |
 | `readHeld(notes, positions, { minHold, margin })`, `ragaPositions(raga)` | The held-note rule: a note held 0.15 s or more within 35 cents of a position the raga does not use is `'foreign'`; one further from every position is `'between'`. `HELD_DEFAULTS` holds the settings, measured on 204 concert recordings |
 
+The raga contrast model's reading of a contour (`src/engine/conformance-model.js`), equal to the research code's (`research/conformance/evaluate_singer.py`). The model itself is exported to ONNX by `research/conformance/export_onnx.py` and run by the caller; nothing in the app uses this yet (section 10.10 of the research document).
+
+| Function | Does |
+| --- | --- |
+| `gridContour(times, hz, sa)` | Tracker frames onto a 10 ms grid from 0 (nearest frame), as cents above Sa, median-smoothed: `{ grid, cents }` |
+| `octaveShift(cents)` | Whole octaves to add so the median voiced pitch is nearest 900 cents, where the model's training data sits |
+| `windowStarts(cents)`, `posInput(cents, start)`, `modelInput(cents, starts)` | The 3 s windows every second that are at least half voiced, and each as the model's six channels (one window, or all as a batch of shape `[n, 6, 300]`). `MODEL_INPUT` holds the settings |
+| `readModel({ logp, starts, model, raga, thresholds })` | The combined flag over the model's log-probabilities: a window is flagged when drift into one of the raga's neighbours or one of its mistake classes passes its threshold; overlapping flagged windows are one flag, named by the strongest (`{ events, windows, flagged, scores }`) |
+
 
 ---
 
@@ -1519,6 +1530,7 @@ The browser plays the results with Web Audio and lights each cell as it sounds. 
 | `lessons.test.js` | v0.9.3: the Gurukulam notes as read; the measures and the rules that choose between versions; the new lessons, a version replaced, a post that gave way. v0.9.4: the geetham meanings, what was removed, and that the status file's numbers match the data | — |
 | `repertoire.test.js` | v0.9.2: scale rows however written; page order, ragas by line, rows beside notes, first cells, raga names, sustains. v0.9.1: the typing slips corrected at import; how far a line is off the cycle, and the lines that are off on purpose; typed cells; edits laid over a composition; that every stored line reads back as written; the routes of the log (each singer's own, a stale page refused, the imported file untouched, deleted with the account). v0.9: the compact notation; ragas from printed scales (engine twins, variants by direction, letters outside the scale); the site's tala names; the play plan (lead-ins, split lines, overlap cells, double speed); the importer on a post written in the site's markup (label column, rowspan, sangatis, an underlined group, sahitya alignment, a link); every imported composition (pitches in range, syllables inside their lines, at least 90% of lines on the grid, every section within the render route's 4,000 notes); the `/repertoire/` routes, singing a printed scale, and repertoire items with `ref` in routines and logs | 250,000+ |
 | `pitch-track.test.js` | v0.12: steady pitches from 82 to 880 Hz within 3 cents; a ±100-cent gamaka at 1.5 Hz followed within 5 cents (95th percentile); silence and noise unvoiced; the live follower giving exactly the whole-recording frames at any chunk size; determinism; held notes found and glides not; positions and their names; the held-note rule (Kalyani's held M1 foreign, a passing one not judged, a note between positions only "between"; any held M or N in Mohanam foreign) | — |
+| `conformance-model.test.js` | v0.12: against the research code's own output (`test/fixtures/conformance-model.json`, from `export_onnx.py --fixture`) on a real Mayamalavagowla contour sung an octave low, with M1 warped to M2 and a gap: the 10 ms grid, the octave shift, the windows, the model input within 1e-4, and the combined flag's windows, flags and names (the M2 caught); halves rounded to even as numpy does; silent and empty contours; a flag with no neighbours | — |
 | `cli.test.js` | Every command, exit codes, JSON output, piping a generated jathi into the judge; `--eduppu-swara`, `--land`, `--mora-style`, `--allow-exceptions`, `--gamaka`, `--contour json` (with Todi's off-scale `R₂*` turns) and a WAV from `scripts/render-wav.js` | — |
 
 Total: over 3.3 million checked properties in 182 tests, in about 70 seconds on a laptop CPU (test files run in parallel).

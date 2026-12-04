@@ -107,3 +107,11 @@ Thresholds for other singers: the CompMusic ones do not carry over (section 10.8
 Same-swara neighbours: `combine.py … OUT.json --swara-neighbours` leaves out of the flag the neighbours whose swaras are all the chosen raga's (Saveri for Mayamalavagowla), and saves which it read (`flagNeighbours`), which `evaluate_singer.py` follows. The turning-point rule, for wrong swaras touched in passing: `evaluate_singer.py … --turn` (settings `TURN`, for the ragas it was tuned on; `--turn-all` for every raga), tuned with `python -I tune_turns.py CORRECT_DIR PLANTED_DIR out/tune_turns.json` on clips kept apart from every test. Pitch is cached in `out/pitch_cache/` (`--cache`). Section 10.9 of the research document.
 
 `python -I compare_pitch_sources.py data/compmusic data/saraga_audio out/pitch_sources_vocal.json [--track mix]` puts each performance that is in both Saraga and CompMusic through both pitch sources (CompMusic's contour and RMVPE on Saraga's audio), aligned in time and with the same Sa, and compares their frames and the model's flags: it separates the tracker from the singing.
+
+## 9. The model for the device
+
+```
+python -I export_onnx.py [--combine out/calib_yin.json] [--fixture ../../test/fixtures/conformance-model.json]
+```
+
+Writes `out/onnx/raga-coach.onnx` (the final model with its log-softmax: input `pos`, N × 6 × 300; output `logp`, N × 60) and `out/onnx/raga-coach.json` (the classes, the windowing, and each raga's thresholds and flag neighbours; by default CompMusic's, with Mayamalavagowla's from `combine40_swara.json`; with `--combine`, a singer's calibrated file). It checks the export against PyTorch and stops if they differ. `src/engine/conformance-model.js` is the engine's reading of the model (grid, octave shift, windows, input, combined flag); `--fixture` rewrites the test that keeps it equal to this code (`test/conformance-model.test.js`), so rerun it whenever `evaluate_singer.py`, `pos_input` or `combine.py` change how a contour is read. Neither is in the app yet. Section 10.10 of the research document.
