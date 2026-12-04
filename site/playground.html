@@ -781,6 +781,7 @@ var VGEngine = (() => {
     FORM_SCALE: () => FORM_SCALE,
     GAMAKA_CONSTANTS: () => constants_exports,
     HEAVY: () => HEAVY,
+    HELD_DEFAULTS: () => HELD_DEFAULTS,
     INSPIRATION_SCHEMA: () => INSPIRATION_SCHEMA,
     JANYA: () => JANYA,
     JATHI_EXAMPLES: () => JATHI_EXAMPLES,
@@ -795,8 +796,11 @@ var VGEngine = (() => {
     PDF_ALANKARA: () => PDF_ALANKARA,
     PDF_FAM: () => PDF_FAM,
     PDF_JATI: () => PDF_JATI,
+    PITCH_DEFAULTS: () => PITCH_DEFAULTS,
+    POSITION_NAMES: () => POSITION_NAMES,
     PROBE: () => PROBE,
     PROBE_SECONDS: () => PROBE_SECONDS,
+    PitchFollower: () => PitchFollower,
     REPERTOIRE_NOTE: () => REPERTOIRE_NOTE,
     SARALI_1: () => SARALI_1,
     SEMI: () => SEMI,
@@ -832,6 +836,7 @@ var VGEngine = (() => {
     getProfile: () => getProfile,
     getSource: () => getSource,
     hamming: () => hamming,
+    heldNotes: () => heldNotes,
     idiomatic: () => idiomatic,
     jathi: () => jathi,
     jathiToScript: () => jathiToScript,
@@ -853,6 +858,7 @@ var VGEngine = (() => {
     lineUnits: () => lineUnits,
     makeProjector: () => makeProjector,
     measureStep: () => measureStep,
+    medianSmooth: () => medianSmooth,
     melaFromSwaras: () => melaFromSwaras,
     melaLabels: () => melaLabels,
     melaName: () => melaName,
@@ -887,7 +893,10 @@ var VGEngine = (() => {
     pdfMotif: () => pdfMotif,
     pick: () => pick,
     playPlan: () => playPlan,
+    positionOf: () => positionOf,
     ragaOf: () => ragaOf,
+    ragaPositions: () => ragaPositions,
+    readHeld: () => readHeld,
     renderGamaka: () => renderGamaka,
     rhythmPhrases: () => rhythmPhrases,
     rhythmPrompt: () => rhythmPrompt,
@@ -906,7 +915,9 @@ var VGEngine = (() => {
     tala: () => tala,
     talaOf: () => talaOf,
     talaSpec: () => talaSpec,
+    toCents: () => toCents,
     tokenizeLine: () => tokenizeLine,
+    trackPitch: () => trackPitch,
     trikaala: () => trikaala,
     unitsPerBeat: () => unitsPerBeat,
     voiceFrames: () => voiceFrames,
@@ -2577,7 +2588,8 @@ var VGEngine = (() => {
         { "id": "mela15#15", "pitches": [12, 13, 16, 17, 16, 13, 12, 11, 8, 7, 8, 11, 13, 12, 11, 8, 7, 5, 4, 5, 4, 1, 0, -1], "durs": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], "type": "connective", "weight": 0.64, "octaveCertain": false, "source": "S55" }
       ],
       exceptions: [],
-      avoid: []
+      avoid: [],
+      intonation: { "source": "S266", "swaras": { "0": [-1.7, -7.1, 4.2, 894.3], "1": [-18.8, -33.1, -0.2, 17.6], "4": [-4.9, -15.1, 4.3, 112.2], "5": [-4.8, -14.4, 2.8, 480], "7": [4.5, -1.4, 10.4, 749.8], "8": [-22.2, -32.5, -6.4, 17.9], "11": [24.5, 14.3, 38.1, 12.3] } }
     },
     "mela16": {
       landing: [0, 1, 5, 7],
@@ -2776,7 +2788,8 @@ var VGEngine = (() => {
         { "id": "mela22#3", "pitches": [10, 9, 7, 5, 10, 9, 10, 9, 7, 9, 10, 12, 14, 15, 14, 12, 10], "durs": [1, 1, 1, 2, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1], "type": "dattu", "weight": 0.64, "octaveCertain": false, "source": "S58" }
       ],
       exceptions: [],
-      avoid: []
+      avoid: [],
+      intonation: { "source": "S266", "swaras": { "0": [-1.1, -6.8, 3.2, 1817.1], "2": [2, -5.3, 8.9, 1502.4], "3": [-18, -29.2, -6.9, 200.4], "5": [-6, -13.5, 0.5, 338.8], "7": [0.4, -4.4, 4.8, 873], "9": [-6.3, -14.4, 3.8, 1202.6], "10": [-20.8, -29.8, -11.3, 300.2] } }
     },
     "mela23": {
       landing: [0, 2, 7],
@@ -3903,7 +3916,8 @@ var VGEngine = (() => {
       exceptions: [],
       avoid: [
         { "pitches": [0, 7, 0, 7], "strength": "hard" }
-      ]
+      ],
+      intonation: { "source": "S266", "swaras": { "0": [-1, -6.3, 3.5, 1632.9], "2": [8, 0.4, 14.1, 397.9], "4": [-8.1, -14.6, -0.8, 394.3], "6": [14.8, 2.5, 32.5, 22.2], "7": [1, -6.5, 8, 1063.3], "9": [4.5, -4.2, 13.7, 94.8], "11": [15.4, 6, 23, 351.1] } }
     },
     "mela66": {
       landing: [0, 7],
@@ -4161,7 +4175,8 @@ var VGEngine = (() => {
         { "id": "mohanam#15", "pitches": [0, 0, 2, -3, 0], "durs": [2, 1, 2, 2, 1], "type": "ending", "weight": 0.8, "octaveCertain": true, "source": "S162" }
       ],
       exceptions: [],
-      avoid: []
+      avoid: [],
+      intonation: { "source": "S266", "swaras": { "0": [-2.2, -6.4, 2.8, 1450.5], "2": [2.1, -7.3, 11.2, 234.5], "4": [-14.4, -23.2, -7.5, 568.2], "7": [-0.9, -7.3, 4.6, 898.3], "9": [-5.2, -15.4, 5.4, 359.2] } }
     },
     "mukhari": {
       landing: [0, 7],
@@ -4527,7 +4542,8 @@ var VGEngine = (() => {
     S262: { "title": "Carnatic Music Notations: shrI gAyathrI dEvi", "url": "https://carnaticnotations.blogspot.com/2024/08/shri-gayathri-devi-gamanashrama.html", "reliability": "medium" },
     S263: { "title": "Carnatic Music Notations: kalAvathi", "url": "https://carnaticnotations.blogspot.com/2025/11/kalavathi-kanthamani-adi-cuddalore-m.html", "reliability": "medium" },
     S264: { "title": "Carnatic Music Notations: mAra rathi priyam", "url": "https://carnaticnotations.blogspot.com/2024/02/mara-rathi-priyam-rathipriya-adi.html", "reliability": "medium" },
-    S265: { "title": "Carnatic Music Notations: jyothiswaroopiNi paripooraNi", "url": "https://carnaticnotations.blogspot.com/2023/06/jyothiswaroopini-paripoorani-varnam.html", "reliability": "medium" }
+    S265: { "title": "Carnatic Music Notations: jyothiswaroopiNi paripooraNi", "url": "https://carnaticnotations.blogspot.com/2023/06/jyothiswaroopini-paripoorani-varnam.html", "reliability": "medium" },
+    S266: { "title": "CompMusic Indian Art Music Raga Recognition Dataset (features): held-note intonation measured by Vocal Gym", "url": "https://zenodo.org/records/7278506", "reliability": "high" }
   };
 
   // src/engine/profiles.js
@@ -7269,6 +7285,162 @@ var VGEngine = (() => {
       if (v != null && !days.has(h.localDate)) days.set(h.localDate, v);
     });
     return days.size >= BASELINE_DAYS ? round2(median(Array.from(days.values())), 1) : null;
+  }
+
+  // src/engine/pitch-track.js
+  var PITCH_DEFAULTS = Object.freeze({ hop: 0.01, win: 0.05, fmin: 65, fmax: 1100, threshold: 0.12, targetRate: 24e3 });
+  var HELD_DEFAULTS = Object.freeze({ tol: 30, minDur: 0.08, minHold: 0.15, margin: 35, smooth: 5 });
+  var POSITION_NAMES = Object.freeze(["S", "R1", "R2", "G2", "G3", "M1", "M2", "P", "D1", "D2", "N2", "N3"]);
+  function factorFor(rate, target) {
+    return Math.max(1, Math.round(rate / target));
+  }
+  function decimate2(x, k) {
+    if (k === 1) return Float32Array.from(x);
+    const n = Math.floor(x.length / k), y = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      let s = 0;
+      for (let j = 0; j < k; j++) s += x[i * k + j];
+      y[i] = s / k;
+    }
+    return y;
+  }
+  function yinFrame(x, start, win, minLag, maxLag, threshold, sr, d, cm) {
+    d[0] = 0;
+    cm[0] = 1;
+    let run = 0;
+    for (let tau = 1; tau <= maxLag; tau++) {
+      let s = 0;
+      for (let i = 0; i < win; i++) {
+        const a = x[start + i] - x[start + i + tau];
+        s += a * a;
+      }
+      d[tau] = s;
+      run += s;
+      cm[tau] = run > 0 ? s * tau / run : 1;
+    }
+    let t = -1;
+    for (let tau = minLag; tau < maxLag; tau++) {
+      if (cm[tau] < threshold) {
+        while (tau + 1 < maxLag && cm[tau + 1] < cm[tau]) tau++;
+        t = tau;
+        break;
+      }
+    }
+    const voiced = t >= 0;
+    if (!voiced) {
+      t = minLag;
+      for (let tau = minLag; tau < maxLag; tau++) if (cm[tau] < cm[t]) t = tau;
+    }
+    let tt = t;
+    if (t >= 1 && t < maxLag) {
+      const a = cm[t - 1], b = cm[t], c = cm[t + 1], den = a - 2 * b + c;
+      if (Math.abs(den) > 1e-12) tt = t + 0.5 * (a - c) / den;
+    }
+    return { hz: sr / tt, clarity: Math.max(0, 1 - cm[t]), voiced };
+  }
+  function setup(sampleRate, opts) {
+    const o = { ...PITCH_DEFAULTS, ...opts || {} };
+    const k = factorFor(sampleRate, o.targetRate), sr = sampleRate / k;
+    const win = Math.round(o.win * sr), hop = Math.round(o.hop * sr);
+    const maxLag = Math.floor(sr / o.fmin), minLag = Math.max(2, Math.floor(sr / o.fmax));
+    return { o, k, sr, win, hop, maxLag, minLag, d: new Float64Array(maxLag + 2), cm: new Float64Array(maxLag + 2) };
+  }
+  function trackPitch(samples, sampleRate, opts) {
+    const s = setup(sampleRate, opts), x = decimate2(samples, s.k);
+    const n = Math.max(0, 1 + Math.floor((x.length - s.win - s.maxLag) / s.hop));
+    const times = new Float64Array(n), hz = new Float64Array(n), clarity = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      const f = yinFrame(x, i * s.hop, s.win, s.minLag, s.maxLag, s.o.threshold, s.sr, s.d, s.cm);
+      times[i] = (i * s.hop + s.win / 2) / s.sr;
+      hz[i] = f.voiced ? f.hz : 0;
+      clarity[i] = f.clarity;
+    }
+    return { hop: s.hop / s.sr, times, hz, clarity };
+  }
+  var PitchFollower = class {
+    constructor(sampleRate, opts) {
+      this.s = setup(sampleRate, opts);
+      this.buf = new Float32Array(0);
+      this.carry = new Float32Array(0);
+      this.frame = 0;
+      this.dropped = 0;
+    }
+    push(chunk) {
+      const s = this.s;
+      const raw = new Float32Array(this.carry.length + chunk.length);
+      raw.set(this.carry);
+      raw.set(chunk, this.carry.length);
+      const usable = raw.length - raw.length % s.k;
+      this.carry = raw.slice(usable);
+      const dec = decimate2(raw.subarray(0, usable), s.k);
+      const buf = new Float32Array(this.buf.length + dec.length);
+      buf.set(this.buf);
+      buf.set(dec, this.buf.length);
+      const out = [];
+      let start = 0;
+      while (start + s.win + s.maxLag <= buf.length) {
+        const f = yinFrame(buf, start, s.win, s.minLag, s.maxLag, s.o.threshold, s.sr, s.d, s.cm);
+        out.push({ t: (this.dropped + start + s.win / 2) / s.sr, hz: f.voiced ? f.hz : 0, clarity: f.clarity });
+        start += s.hop;
+      }
+      this.buf = buf.slice(start);
+      this.dropped += start;
+      return out;
+    }
+  };
+  function toCents(hz, sa) {
+    const c = new Float64Array(hz.length);
+    for (let i = 0; i < hz.length; i++) c[i] = hz[i] > 0 ? 1200 * Math.log2(hz[i] / sa) : NaN;
+    return c;
+  }
+  function medianSmooth(c, k = HELD_DEFAULTS.smooth) {
+    if (k <= 1) return Float64Array.from(c);
+    const h = Math.floor(k / 2), out = new Float64Array(c.length), w = [];
+    for (let i = 0; i < c.length; i++) {
+      if (Number.isNaN(c[i])) {
+        out[i] = NaN;
+        continue;
+      }
+      w.length = 0;
+      for (let j = i - h; j <= i + h; j++) if (j >= 0 && j < c.length && !Number.isNaN(c[j])) w.push(c[j]);
+      w.sort((a, b) => a - b);
+      out[i] = w.length % 2 ? w[(w.length - 1) / 2] : (w[w.length / 2 - 1] + w[w.length / 2]) / 2;
+    }
+    return out;
+  }
+  function heldNotes(times, cents2, opts) {
+    const o = { ...HELD_DEFAULTS, ...opts || {} }, notes = [], n = cents2.length;
+    let i = 0;
+    while (i < n) {
+      if (Number.isNaN(cents2[i])) {
+        i++;
+        continue;
+      }
+      const s = i;
+      let total = cents2[i], j = i + 1;
+      while (j < n && !Number.isNaN(cents2[j]) && Math.abs(cents2[j] - total / (j - s)) <= o.tol) {
+        total += cents2[j];
+        j++;
+      }
+      if (times[j - 1] - times[s] >= o.minDur) notes.push({ start: times[s], end: times[j - 1], cents: total / (j - s) });
+      i = j > s + 1 ? j : s + 1;
+    }
+    return notes;
+  }
+  function positionOf(cents2) {
+    const k = Math.round(cents2 / 100), pc = (k % 12 + 12) % 12;
+    return { octave: Math.floor(k / 12), pc, dev: cents2 - 100 * k, name: POSITION_NAMES[pc] };
+  }
+  function readHeld(notes, positions, opts) {
+    const o = { ...HELD_DEFAULTS, ...opts || {} }, allowed = new Set([...positions].map((p) => (p % 12 + 12) % 12));
+    return notes.map((nt) => {
+      const p = positionOf(nt.cents), long = nt.end - nt.start >= o.minHold, inRaga = allowed.has(p.pc);
+      const flag = !long || inRaga ? null : Math.abs(p.dev) <= o.margin ? "foreign" : "between";
+      return { ...nt, ...p, inRaga, flag };
+    });
+  }
+  function ragaPositions(raga) {
+    return [...new Set([...raga.aro || [], ...raga.avaro || []].map((p) => (p % 12 + 12) % 12))].sort((a, b) => a - b);
   }
 
   // src/engine/gamaka/constants.js

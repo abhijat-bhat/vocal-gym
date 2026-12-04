@@ -74,7 +74,9 @@ node scripts/import-repertoire.js   # re-import the repertoire from the site (da
 | Voice Check: the daily probe, measured on the device, with a short form (data only) | Done, tested on synthetic signals; not validated against clinical measures | `src/engine/voice-check.js`, `app/js/pages/voice-check.js` |
 | Phrase review for teachers; routines assigned by link | Done, tested; no teacher has used them yet | `app/js/pages/review.js`, `server/review.js`, `server/practice.js` |
 | Personal strain model | Designed; planned (Phase 3) | research plan |
-| Pitch tracking, swara transcription, raga conformance coach | Designed; planned (Phase 2) | research plan |
+| Pitch following (YIN, a whole recording or live from the microphone), held notes, and the held-note rule for a raga; Sing and see (`#/sing`), the singer's line on the raga's swaras with held notes outside the raga marked, and where concert singers hold each swara (v0.12) | Done, tested on synthetic signals; benchmarked against four neural trackers on Carnatic singing with known pitch: as accurate on held notes with the drone in earphones, not with it in the microphone | `src/engine/pitch-track.js`, `app/js/pages/sing.js`, `research/conformance/pitch_bench.py` |
+| Raga conformance coach for Mayamalavagowla, Mohanam, Kharaharapriya and Kalyani: the held-note rule, and a raga contrast model (a TCN over all 40 CompMusic ragas plus twenty synthetic single-swara mistakes, with one combined flag) for what is sung in movement | In research. The rule is measured on 204 concert recordings. At 2% false flags, over four folds, the contrast model catches 32–53% of drift into each raga's closest neighbour and 12–74% of wrong swaras sung in movement, naming the swara; a mistake unlike anything in its training is not caught. On real audio of other singers the rule holds up and the model does not yet, so it waits for a singer's own takes (a recording kit is ready). No learner's recordings yet | `docs/research/raga-conformance-coach.md`, `research/conformance/` |
+| Live intonation feedback against a raga, a swara-name versus pitch check | Designed; planned (Phase 2) | research plan |
 | Kalpana swara tutor that listens to the singer | Designed; planned (Phases 2–3) | research plan |
 
 The engine has no runtime dependencies. It runs unchanged in Node 18 or later and in any current browser.
@@ -166,6 +168,7 @@ vocal-gym/
 │   │   ├── melakarta.js         the melakarta and katapayadi explorer: names, numbers, chakras, swaras (v0.8.7)
 │   │   ├── korvai/index.js      the korvai and tihai arithmetic: frames, moras, series, korvais, chakradars, trikaala (v0.8)
 │   │   ├── repertoire.js        the repertoire's notation, ragas from printed scales, the site's tala names, the play plan (v0.9)
+│   │   ├── pitch-track.js       pitch following (YIN, live or whole), held notes, and the held-note rule for a raga (v0.12)
 │   │   ├── sollu.js             sollukattu vocabulary, aliases, idiom test
 │   │   └── jathi/
 │   │       ├── generator.js     jathi generator
@@ -182,9 +185,11 @@ vocal-gym/
 │   ├── research/gamaka-papers.md   what the papers in research/ add to the renderer (v0.6)
 │   ├── research/expressive-voice.md   the sung voice for kalpana and alankara (v0.6)
 │   ├── research/kalpana-structure.md   what a kalpana round is, from the literature, and why v0.6 rounds lacked it
+│   ├── research/raga-conformance-coach.md   the raga conformance coach: literature, data, the chosen design and its results (v0.12)
 │   └── plans/kalpana-v0.3.md, kalpana-v0.4.md, gamaka-audio.md   the plans
+├── research/conformance/        the coach's research code (Python): CompMusic and Saraga data, the rule baseline, the contrast model, the pitch-tracker benchmark, a Colab notebook
 ├── examples/*.jathi             the worked JathiScript examples as files
-├── test/                        node:test suite: helpers.js and 20 *.test.js files (109 tests)
+├── test/                        node:test suite: helpers.js and 27 *.test.js files (182 tests)
 ├── web/                         page sources
 │   ├── shared/theme.css         colour tokens (dark first, light variant) and base type
 │   ├── shared/components.css    layout and component styles
@@ -207,7 +212,7 @@ vocal-gym/
 ├── app/                         the web app (no build step): index.html, manifest.webmanifest, sw.js (offline), icons/
 │   ├── css/app.css              tokens, components, and the Kolam Threshold's layers (DESIGN.md)
 │   ├── js/main.js, api.js, ui.js, audio.js, session.js, fx.js   routing, the API client, UI helpers, playback, the practice session, motion
-│   └── js/pages/                one module per page: home, practice, repertoire, account, alankara, kalpana, korvai, melakarta, judge, learn
+│   └── js/pages/                one module per page: home, practice, repertoire, account, alankara, kalpana, korvai, melakarta, judge, learn, voice-check, review, sing
 ├── server/db.js, auth.js, practice.js   the accounts database (SQLite), logins and practice (v0.8.7)
 ├── server/edits.js              a singer's corrections to the repertoire, and the log of them (v0.9.1)
 ├── var/vocal-gym.db             the accounts database (created on first use; not in git)
@@ -1257,6 +1262,19 @@ All of these are in `E.korvai` (the module `src/engine/korvai/index.js`); the fi
 | `constantTotal({ f, p, form, u, g })`, `constantTotalPlan(opts, variant)` | Methods A and B: a new korvai with the same total |
 | `halfTihais(T)`, `doubledFrame(frame)`, `chakkardarSolutions(T, { halves })`, `chakkardarPlan(frame, sol)`, `drift(L, C, g)`, `gcd`, `lcm` | Half-pulse gaps, the chakkardar and drift (graha-bheda, nadai-bheda) |
 
+### Pitch following and held notes (v0.12)
+
+The first piece of the raga conformance coach (`docs/research/raga-conformance-coach.md`). Browser-safe, and the same input gives the same output.
+
+| Function | Does |
+| --- | --- |
+| `trackPitch(samples, sampleRate, opts)` | YIN on audio decimated to about 24 kHz, 50 ms windows every 10 ms: `{ hop, times, hz, clarity }`, with `hz` 0 where unvoiced. `PITCH_DEFAULTS` holds the settings |
+| `new PitchFollower(sampleRate, opts).push(chunk)` | The same, live: push microphone chunks of any size; each push returns the frames completed, with times from the first sample. It gives exactly `trackPitch`'s frames |
+| `toCents(hz, sa)`, `medianSmooth(cents, k)` | Cents above the singer's Sa (NaN where unvoiced), and a k-frame median within voiced runs |
+| `heldNotes(times, cents, { tol, minDur })` | Constant-pitch notes: within 30 cents of their running mean for at least 80 ms |
+| `positionOf(cents)`, `POSITION_NAMES` | Octave, position 0–11, name and distance from the 12-tone position |
+| `readHeld(notes, positions, { minHold, margin })`, `ragaPositions(raga)` | The held-note rule: a note held 0.15 s or more within 35 cents of a position the raga does not use is `'foreign'`; one further from every position is `'between'`. `HELD_DEFAULTS` holds the settings, measured on 204 concert recordings |
+
 
 ---
 
@@ -1448,6 +1466,8 @@ Some rows are not a plain cycle, and the importer marks them: a lead-in (first c
 
 **Voice Check (v0.11).** `#/voice`. The browser records one step at a time with its own processing turned off, decodes it and measures it with `measureStep`; only numbers reach the server (`server/voice-check.js`). A recording stays on the device, in IndexedDB, only if the singer ticks the box. Nothing judges the numbers yet. `docs/ethics-protocol.md` is a draft, and no research data may be collected until a committee has approved it.
 
+**Sing and see (v0.12).** `#/sing`. The singer picks a raga and Sa and sings with the drone; the page follows the microphone with the engine's `PitchFollower` and draws the line on the raga's swaras, a page of 12 seconds at a time that turns when full. Held notes on a swara the raga does not use are marked and listed (`readHeld`). For Mayamalavagowla, Mohanam, Kharaharapriya and Kalyani, a small bar beside each swara shows where concert singers hold it (the middle half of their held notes, measured on the CompMusic recordings and kept in each profile's `intonation`, written by `scripts/intonation-to-profiles.js`), and the singer's own held swaras are listed against it, as a guide, not a rule. Nothing is recorded, kept or uploaded. It judges held notes only: swaras sung in movement wait for the contrast model, which is still in research (`docs/research/raga-conformance-coach.md`, sections 7, 9 and 10).
+
 **The look (v0.10).** `DESIGN.md` describes the Kolam Threshold. Each player's tala keeper is `liveKolam` in `app/js/kolam-view.js`, drawn from `src/engine/kolam.js`. The home page's scene is `app/js/threshold3d.js`: WebGL2 with no library, the same figure laid in rice flour by the same clock, and the drawn kolam beneath it for any device it cannot reach. The Melakartas page has a carved wheel of the 72 ragas, `app/js/mela-wheel.js`, in step with the table through the explorer's new `onSelect` option. `localStorage['vg-3d'] = 'force'` keeps either on a slow GPU, for screenshots.
 
 **Octave checks (v0.9.5).** A mark left off a swara still fills the tala, so `octaveChecks` looks for it two ways: one swara far from both neighbours that an octave's move would bring close (`spike`), and a run of six swaras that reads differently from the same run elsewhere in the piece (`piece`). A fix stays inside the range the piece uses, and `S S' S` is left alone. `docs/octave-review.md` lists every suggestion, strongest evidence first. The page tags the line "check octave", and a fix takes one click and goes in the singer's log, or "correct as written" settles the question for that singer (`octave_ok`); nothing is corrected automatically. Slips a singer has confirmed go in `CONFIRMED_SLIPS` in `scripts/import-repertoire.js`, and show behind the "fixed" tag.
@@ -1498,9 +1518,10 @@ The browser plays the results with Web Audio and lights each cell as it sounds. 
 | `solkattu.test.js`, `mridangam.test.js` | The recorded-syllable bank (µ-law, slicing, playback fallbacks) and the synthesized mridangam (realization, determinism, Sa tracking, decays) | — |
 | `lessons.test.js` | v0.9.3: the Gurukulam notes as read; the measures and the rules that choose between versions; the new lessons, a version replaced, a post that gave way. v0.9.4: the geetham meanings, what was removed, and that the status file's numbers match the data | — |
 | `repertoire.test.js` | v0.9.2: scale rows however written; page order, ragas by line, rows beside notes, first cells, raga names, sustains. v0.9.1: the typing slips corrected at import; how far a line is off the cycle, and the lines that are off on purpose; typed cells; edits laid over a composition; that every stored line reads back as written; the routes of the log (each singer's own, a stale page refused, the imported file untouched, deleted with the account). v0.9: the compact notation; ragas from printed scales (engine twins, variants by direction, letters outside the scale); the site's tala names; the play plan (lead-ins, split lines, overlap cells, double speed); the importer on a post written in the site's markup (label column, rowspan, sangatis, an underlined group, sahitya alignment, a link); every imported composition (pitches in range, syllables inside their lines, at least 90% of lines on the grid, every section within the render route's 4,000 notes); the `/repertoire/` routes, singing a printed scale, and repertoire items with `ref` in routines and logs | 250,000+ |
+| `pitch-track.test.js` | v0.12: steady pitches from 82 to 880 Hz within 3 cents; a ±100-cent gamaka at 1.5 Hz followed within 5 cents (95th percentile); silence and noise unvoiced; the live follower giving exactly the whole-recording frames at any chunk size; determinism; held notes found and glides not; positions and their names; the held-note rule (Kalyani's held M1 foreign, a passing one not judged, a note between positions only "between"; any held M or N in Mohanam foreign) | — |
 | `cli.test.js` | Every command, exit codes, JSON output, piping a generated jathi into the judge; `--eduppu-swara`, `--land`, `--mora-style`, `--allow-exceptions`, `--gamaka`, `--contour json` (with Todi's off-scale `R₂*` turns) and a WAV from `scripts/render-wav.js` | — |
 
-Total: about 3.3 million checked properties in 116 tests, in about 30 seconds on a laptop CPU (test files run in parallel).
+Total: over 3.3 million checked properties in 182 tests, in about 70 seconds on a laptop CPU (test files run in parallel).
 
 `npm run smoke` loads `site/playground.html` and `site/research-plan.html` in jsdom and drives every preset and control. It runs out of new patterns on Tisra Eka, steps back through history, loads a sheet cell, tries atita chapu, opens the editor, judges every example and a syntax error, checks that kalpana presets land next to their eduppu and that the audit names phrase sources, leaps and every mora style, and switches tabs. It also checks the gamaka select, the pitch view, the gamaka badges and, with Web Audio stubbed, one finite pitch curve per legato group (and none when gamaka is off). It times 100 Kalyani rounds (best of three; the limit is 1 s at full CPU speed, scaled up by a calibration loop on a throttled machine). It fails on any script error or missing output. `site/pitch.html` and `site/index.html` must load cleanly.
 
@@ -1535,6 +1556,8 @@ Evaluation hooks already in the engine:
 | 2 · Listening | 4–10 | On-device pitch tracking (PESTO or CREPE fine-tuned on Carnatic data); drone cancellation using the app's own tanpura as reference; swara transcription; live intonation feedback; raga conformance v1; kalpana tutor levels 1–3 with the swara-name versus pitch check; strain pilot (about 30 singers, 8 weeks) | Under 150 ms latency, teacher agreement above 0.7 |
 | 3 · Personalisation | 10–18 | Strain model with conformal intervals; safe bandit warm-up prescriber; kalpana tutor levels 4–6 and korvai coach; teacher dashboard; jathi studio for dance schools; judge calibrated with teachers; papers and dataset release | 2,000 monthly active users, 10% paid, 20 teacher accounts |
 | 4 · Expansion | 18–24 | Hindustani packs, a style-agnostic Voice Check, institutions | At least 40% of revenue from institutions and teachers |
+
+**Phase 2, begun (v0.12).** The raga conformance coach, scoped for now to Mayamalavagowla, Mohanam, Kharaharapriya and Kalyani (`docs/research/raga-conformance-coach.md`). In the app: pitch following and the held-note rule, in Sing and see. In research: the rule measured on concert recordings, a raga contrast model chosen from five, and a benchmark of pitch trackers on Carnatic singing. The tracker in the app is YIN rather than PESTO or CREPE: on held notes it matched them when the drone is in earphones, and needs no library. Drone cancellation and swara transcription are not started; the coach deliberately transcribes held notes only. What the coach needs next is a learner's recordings, sung to the protocol in section 8 of that document.
 
 **Engine work items:**
 

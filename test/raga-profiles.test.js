@@ -182,3 +182,25 @@ test('phrases from the repertoire: only for ragas with nothing else, each from a
   ok(norm(JSON.stringify(doc.ragas)) === norm(before), 'running it again changes nothing');
   done();
 });
+
+test('measured intonation (v0.12): the four coached ragas, their own swaras only, cited, and compiled for Sing and see', t => {
+  const { ok, done } = checker(t);
+  const NAMES = ['S', 'R1', 'R2', 'G2', 'G3', 'M1', 'M2', 'P', 'D1', 'D2', 'N2', 'N3'];
+  const table = compileProfileTable(DOC);
+  const withIt = Object.keys(DOC.ragas).filter(id => DOC.ragas[id].intonation);
+  ok(['mela15', 'mohanam', 'mela22', 'mela65'].every(id => withIt.includes(id)), 'Mayamalavagowla, Mohanam, Kharaharapriya and Kalyani are measured');
+  withIt.forEach(id => {
+    const it = DOC.ragas[id].intonation, r = BY_ID[id], pcs = new Set(r.aro.concat(r.avaro).map(E.mod12));
+    ok(!!DOC.sources[it.source], id + ': a known source');
+    ok(it.basis === 'measured', id + ': basis measured');
+    Object.entries(it.swaras).forEach(([name, v]) => {
+      ok(pcs.has(NAMES.indexOf(name)), id + ' ' + name + ' is a swara of the raga');
+      ok(v.q25 <= v.median && v.median <= v.q75 && Math.abs(v.median) <= 50 && v.heldSec > 0, id + ' ' + name + ': quartiles in order, within 50 cents');
+      ok(JSON.stringify(table[id].intonation.swaras[NAMES.indexOf(name)]) === JSON.stringify([v.median, v.q25, v.q75, v.heldSec]), id + ' ' + name + ' compiled');
+    });
+    ok(!!(E.getProfile(id) && E.getProfile(id).intonation), id + ': the engine has it');
+    ok(!!E.getSource(it.source), id + ': the engine names its source');
+  });
+  ok(Object.keys(table).filter(id => table[id].intonation).length === withIt.length, 'only measured ragas carry intonation');
+  done();
+});

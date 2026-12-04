@@ -255,6 +255,26 @@ export function compileGamaka(raga, gr) {
 }
 
 /* Validate a whole profile document. Returns a list of error strings (empty when valid). */
+/* v0.12: measured intonation, { source, basis, swaras: { R1: { median, q25, q75, heldSec } }, note }: where held
+   swaras sit, in cents from the 12-tone position, measured on recordings (research/conformance/baseline.py). Only
+   swaras of the raga; the quartiles in order. Shown by Sing and see beside each swara; never used by the generators. */
+export const INTONATION_NAMES = ['S', 'R1', 'R2', 'G2', 'G3', 'M1', 'M2', 'P', 'D1', 'D2', 'N2', 'N3'];
+export function validateIntonation(id, raga, it, srcOk) {
+  const errs = [], where = id + ' intonation';
+  if (!srcOk(it.source)) errs.push(where + ': unknown or missing source ' + it.source);
+  const pcs = new Set(raga.aro.concat(raga.avaro).map(mod12));
+  Object.entries(it.swaras || {}).forEach(([name, v]) => {
+    const pc = INTONATION_NAMES.indexOf(name);
+    if (pc < 0) { errs.push(where + ': unknown swara ' + name); return; }
+    if (!pcs.has(pc)) errs.push(where + ': ' + name + ' is not in the raga');
+    const nums = [v.q25, v.median, v.q75, v.heldSec];
+    if (!nums.every(Number.isFinite)) { errs.push(where + ' ' + name + ': median, q25, q75 and heldSec must be numbers'); return; }
+    if (!(v.q25 <= v.median && v.median <= v.q75)) errs.push(where + ' ' + name + ': quartiles out of order');
+    if (Math.abs(v.median) > 50) errs.push(where + ' ' + name + ': median more than 50 cents from the position');
+  });
+  return errs;
+}
+
 export function validateProfiles(doc, { fix = false } = {}) {
   const errs = [], E = engineRagas();
   const ids = Object.keys(E);
@@ -285,6 +305,7 @@ export function validateProfiles(doc, { fix = false } = {}) {
       if (!srcOk(a.source)) errs.push(id + ' avoid: unknown source ' + a.source);
     });
     if (p.gamakaRender != null) validateGamaka(raga, p.gamakaRender, doc).forEach(e => errs.push(e));
+    if (p.intonation != null) validateIntonation(id, raga, p.intonation, srcOk).forEach(e => errs.push(e));
   });
   return errs;
 }

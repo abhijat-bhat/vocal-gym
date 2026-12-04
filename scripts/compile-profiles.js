@@ -17,6 +17,8 @@
      avoid       entries that name swaras: { pitches, strength }
      gamaka      gamakaRender resolved for the renderer: rules keyed by pitch class, targets as
                  semitone offsets from the swara; ragas without data get the light default
+     intonation  (v0.12, only where measured) { source, swaras: { pc: [median, q25, q75, heldSec] } }, in cents
+                 from the 12-tone position: where concert singers held each swara, for Sing and see
    SOURCES (a second export): { title, url, reliability } for every source a compiled phrase cites.
 
    Usage: node scripts/compile-profiles.js   (validates the JSON first; exit 1 on errors) */
@@ -24,7 +26,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 import { mod12 } from '../src/engine/projection.js';
-import { parsePhrase, letterMap, engineRagas, validateProfiles, compileGamaka } from './check-raga-profiles.js';
+import { parsePhrase, letterMap, engineRagas, validateProfiles, compileGamaka, INTONATION_NAMES } from './check-raga-profiles.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const PROFILES_JSON = join(root, 'data', 'raga-profiles.json');
@@ -86,6 +88,11 @@ export function compileProfileTable(doc) {
       gamaka: compileGamaka(raga, p.gamakaRender),
       phrases, exceptions, avoid
     };
+    if (p.intonation) {
+      const sw = {};
+      Object.entries(p.intonation.swaras).forEach(([name, v]) => { sw[INTONATION_NAMES.indexOf(name)] = [v.median, v.q25, v.q75, v.heldSec]; });
+      table[id].intonation = { source: p.intonation.source, swaras: sw };
+    }
   });
   return table;
 }
@@ -110,6 +117,7 @@ export function compileProfiles(doc) {
       e[k].forEach((x, i) => lines.push('      ' + J(x) + (i < e[k].length - 1 ? ',' : '')));
       lines.push('    ],');
     });
+    if (e.intonation) lines.push('    intonation: ' + J(e.intonation) + ',');   // last, as in the compiled table
     lines[lines.length - 1] = lines[lines.length - 1].replace(/,$/, '');
     lines.push('  }' + (n < ids.length - 1 ? ',' : ''));
   });
@@ -118,6 +126,7 @@ export function compileProfiles(doc) {
   const cited = new Set();
   ids.forEach(id => table[id].phrases.concat(table[id].exceptions).forEach(ph => cited.add(ph.source)));
   ids.forEach(id => table[id].gamaka.sources.forEach(s => cited.add(s)));
+  ids.forEach(id => { if (table[id].intonation) cited.add(table[id].intonation.source); });
   RENDER_SOURCES.forEach(s => cited.add(s));   // the natural-motion model behind every gamaka contour
   const sids = Array.from(cited).sort((a, b) => +a.slice(1) - +b.slice(1));
   lines.push('export const SOURCES = {');

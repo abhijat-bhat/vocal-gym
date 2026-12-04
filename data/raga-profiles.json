@@ -2000,6 +2000,13 @@
       "reliability": "medium",
       "note": "Runs the composition repeats, read from the repertoire by scripts/mine-repertoire-phrases.js, with the octaves as written. One notation; no teacher has checked them.",
       "key": "cmn-2023-06-jyothiswaroopini-paripoorani-varnam"
+    },
+    "S266": {
+      "title": "CompMusic Indian Art Music Raga Recognition Dataset (features): held-note intonation measured by Vocal Gym",
+      "url": "https://zenodo.org/records/7278506",
+      "reliability": "high",
+      "note": "Pitch contours and fine tonic of 12 concert recordings a raga (CC BY 4.0). Held segments (within 30 cents of their running mean for 80 ms or more) measured by research/conformance/baseline.py; the median and quartiles of their deviation from the 12-tone position, weighted by duration (docs/research/raga-conformance-coach.md, section 9.2). Professional singers in concert, not a rule.",
+      "key": "compmusic-raga-intonation"
     }
   },
   "ragas": {
@@ -6161,7 +6168,56 @@
       "gaps": [
         "No explicit nyasa or jiva statement from a lakshana text.",
         "Earlier Shankar Mahadevan Academy phrase list excluded (templated, superseded by Deva Deva)."
-      ]
+      ],
+      "intonation": {
+        "source": "S266",
+        "basis": "measured",
+        "swaras": {
+          "S": {
+            "median": -1.7,
+            "q25": -7.1,
+            "q75": 4.2,
+            "heldSec": 894.3
+          },
+          "R1": {
+            "median": -18.8,
+            "q25": -33.1,
+            "q75": -0.2,
+            "heldSec": 17.6
+          },
+          "G3": {
+            "median": -4.9,
+            "q25": -15.1,
+            "q75": 4.3,
+            "heldSec": 112.2
+          },
+          "M1": {
+            "median": -4.8,
+            "q25": -14.4,
+            "q75": 2.8,
+            "heldSec": 480
+          },
+          "P": {
+            "median": 4.5,
+            "q25": -1.4,
+            "q75": 10.4,
+            "heldSec": 749.8
+          },
+          "D1": {
+            "median": -22.2,
+            "q25": -32.5,
+            "q75": -6.4,
+            "heldSec": 17.9
+          },
+          "N3": {
+            "median": 24.5,
+            "q25": 14.3,
+            "q75": 38.1,
+            "heldSec": 12.3
+          }
+        },
+        "note": "Where professional singers held each swara in concert: cents from the equal-tempered position, median and middle half of held time. A guide to listen against, not a rule."
+      }
     },
     "mela16": {
       "id": "mela16",
@@ -8069,7 +8125,56 @@
         "Dikshitar-school counterpart not sourced (commonly given as Sri; unverified).",
         "No darbar page and no lakshana source with phrases; only four composition-derived phrases with inferred octaves.",
         "No gamaka-per-swara or phrases-to-avoid list."
-      ]
+      ],
+      "intonation": {
+        "source": "S266",
+        "basis": "measured",
+        "swaras": {
+          "S": {
+            "median": -1.1,
+            "q25": -6.8,
+            "q75": 3.2,
+            "heldSec": 1817.1
+          },
+          "R2": {
+            "median": 2,
+            "q25": -5.3,
+            "q75": 8.9,
+            "heldSec": 1502.4
+          },
+          "G2": {
+            "median": -18,
+            "q25": -29.2,
+            "q75": -6.9,
+            "heldSec": 200.4
+          },
+          "M1": {
+            "median": -6,
+            "q25": -13.5,
+            "q75": 0.5,
+            "heldSec": 338.8
+          },
+          "P": {
+            "median": 0.4,
+            "q25": -4.4,
+            "q75": 4.8,
+            "heldSec": 873
+          },
+          "D2": {
+            "median": -6.3,
+            "q25": -14.4,
+            "q75": 3.8,
+            "heldSec": 1202.6
+          },
+          "N2": {
+            "median": -20.8,
+            "q25": -29.8,
+            "q75": -11.3,
+            "heldSec": 300.2
+          }
+        },
+        "note": "Where professional singers held each swara in concert: cents from the equal-tempered position, median and middle half of held time. A guide to listen against, not a rule."
+      }
     },
     "mela23": {
       "id": "mela23",
@@ -18409,7 +18514,56 @@
       "gaps": [
         "No documented swara korvais or mukthayi endings.",
         "No sourced distinctions vs Mohanakalyani, Saranga or Hamir Kalyani."
-      ]
+      ],
+      "intonation": {
+        "source": "S266",
+        "basis": "measured",
+        "swaras": {
+          "S": {
+            "median": -1,
+            "q25": -6.3,
+            "q75": 3.5,
+            "heldSec": 1632.9
+          },
+          "R2": {
+            "median": 8,
+            "q25": 0.4,
+            "q75": 14.1,
+            "heldSec": 397.9
+          },
+          "G3": {
+            "median": -8.1,
+            "q25": -14.6,
+            "q75": -0.8,
+            "heldSec": 394.3
+          },
+          "M2": {
+            "median": 14.8,
+            "q25": 2.5,
+            "q75": 32.5,
+            "heldSec": 22.2
+          },
+          "P": {
+            "median": 1,
+            "q25": -6.5,
+            "q75": 8,
+            "heldSec": 1063.3
+          },
+          "D2": {
+            "median": 4.5,
+            "q25": -4.2,
+            "q75": 13.7,
+            "heldSec": 94.8
+          },
+          "N3": {
+            "median": 15.4,
+            "q25": 6,
+            "q75": 23,
+            "heldSec": 351.1
+          }
+        },
+        "note": "Where professional singers held each swara in concert: cents from the equal-tempered position, median and middle half of held time. A guide to listen against, not a rule."
+      }
     },
     "mela66": {
       "id": "mela66",
@@ -19746,7 +19900,44 @@
       "gaps": [
         "No sourced avoid list or graha.",
         "No notation of Ninnukori's ettugada swaras or of kalpana-swara examples."
-      ]
+      ],
+      "intonation": {
+        "source": "S266",
+        "basis": "measured",
+        "swaras": {
+          "S": {
+            "median": -2.2,
+            "q25": -6.4,
+            "q75": 2.8,
+            "heldSec": 1450.5
+          },
+          "R2": {
+            "median": 2.1,
+            "q25": -7.3,
+            "q75": 11.2,
+            "heldSec": 234.5
+          },
+          "G3": {
+            "median": -14.4,
+            "q25": -23.2,
+            "q75": -7.5,
+            "heldSec": 568.2
+          },
+          "P": {
+            "median": -0.9,
+            "q25": -7.3,
+            "q75": 4.6,
+            "heldSec": 898.3
+          },
+          "D2": {
+            "median": -5.2,
+            "q25": -15.4,
+            "q75": 5.4,
+            "heldSec": 359.2
+          }
+        },
+        "note": "Where professional singers held each swara in concert: cents from the equal-tempered position, median and middle half of held time. A guide to listen against, not a rule."
+      }
     },
     "hamsadhwani": {
       "id": "hamsadhwani",

@@ -12,3 +12,12 @@ var/
 
 # v0.10: server secrets (see .env.example)
 .env
+client_secret*.json
+
+# raga conformance: downloaded CompMusic features and generated outputs (research/conformance/README.md)
+research/conformance/data/
+research/conformance/out/
+__pycache__/
+
+# scratch files for research work (kept on D:, never in the system temp folder)
+tmp/

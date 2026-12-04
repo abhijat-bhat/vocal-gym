@@ -1226,3 +1226,19 @@ body.has-sessionbar .result .explain{display:none}
   .btn:active{transform:none}
 }
 @media print{ .topbar,.sessionbar,.foot,.tiles,.th-kolam,.panel,.to-settings{display:none} body{background:#fff;color:#000} }
+
+/* v0.12 Sing and see: the line on the raga's swaras, on the floor; the picker and controls above it */
+.sing-bar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--s4);align-items:start;margin-top:var(--s4)}
+.sing-controls{display:flex;flex-wrap:wrap;gap:var(--s3);align-items:center;justify-content:flex-end}
+.sing-controls .lab{display:flex;align-items:center;gap:var(--s2);font-weight:600}
+.sing-controls select{min-height:44px}
+.sing-controls .acct-check{margin-top:0;min-height:44px}
+.sing-view{margin:var(--s4) 0 0;padding:0}
+.sing-view canvas{display:block;width:100%;height:clamp(320px,52vh,560px);border-top:1px solid var(--line-2);border-bottom:1px solid var(--line-2)}
+.sing-held{margin-top:var(--s6);max-width:64ch}
+.sing-list{margin:var(--s3) 0;padding-left:1.1em}
+.sing-list li{margin:var(--s2) 0}
+.sing-list b{color:var(--bad)}
+.sing-inton-list{list-style:none;padding-left:0}
+.sing-inton-list b{color:var(--fg);display:inline-block;min-width:3ch}
+@media (max-width:760px){.sing-bar{grid-template-columns:1fr}.sing-controls{justify-content:flex-start}}
