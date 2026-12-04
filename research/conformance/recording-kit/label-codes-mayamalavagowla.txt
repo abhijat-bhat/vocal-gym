@@ -1,0 +1,37 @@
+Mayamalavagowla: S R1 G3 M1 P D1 N3. Copy a line into an Audacity label (Ctrl+B).
+
+Wrong swara in place of the right one (plant each held and in passing)
+SW M2 for M1
+SW R2 for R1
+SW G2 for G3
+SW D2 for D1
+SW N2 for N3
+
+Gamaka
+GM plain R
+GM plain G
+GM plain D
+GM M-P
+
+Intonation: the swara, then cents sharp (+) or flat (-)
+IN R1 +25
+IN R1 -25
+IN G3 +25
+IN G3 -25
+IN G3 +50
+IN M1 +25
+IN D1 +25
+IN D1 -25
+IN N3 -25
+IN N3 -50
+
+A slip you did not plan, in any take
+ACC M2 for M1
+ACC R2 for R1
+ACC G2 for G3
+ACC D2 for D1
+ACC N2 for N3
+
+A phrase that drifts into another raga
+DR Kamavardhini
+DR Saveri

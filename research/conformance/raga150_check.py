@@ -12,7 +12,9 @@ Questions, on clips of 30, 10 and 5 s, from the mix and from the isolated vocal 
     threshold that flags 2% of r clips.
 Caveat: Saraga concerts may be in the author's YouTube training data, which would flatter the numbers.
 
-    python -I raga150_check.py SPACE_DIR OUT.json AUDIO_DIR [AUDIO_DIR ...] [--per-label N]
+    python -I raga150_check.py SPACE_DIR OUT.json AUDIO_DIR [AUDIO_DIR ...] [--per-label N] [--labels A,B]
+
+Each raga is also reported alone: how often it is named, and what it is taken for.
 
 Each AUDIO_DIR has a manifest (fetch_saraga_audio.py, extract_hf_clips.py); each is reported separately. Audio
 shorter than a clip length is scored once, whole (padded, as the author's app pads short audio).
@@ -100,13 +102,17 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("space"); ap.add_argument("out"); ap.add_argument("audio", nargs="+")
     ap.add_argument("--per-label", type=int, default=0, help="score at most N recordings of each raga per source")
+    ap.add_argument("--labels", default="", help="score only these ragas (comma-separated labels)")
     a = ap.parse_args()
+    only = set(filter(None, a.labels.split(",")))
     space, outp = a.space, a.out
     torch.set_num_threads(os.cpu_count())
     model, labels = load_classifier(space)
     report = {}
     for audio in a.audio:
         man = json.load(open(os.path.join(audio, "manifest.json"), encoding="utf-8"))["recordings"]
+        if only:
+            man = [r for r in man if r["label"] in only]
         if a.per_label:
             rng, by = np.random.default_rng(7), {}
             for r in man:
@@ -137,6 +143,17 @@ def evaluate(model, labels, audio, man, source):
                 recs.setdefault((lab, rid), []).append(p)
             res["recordingTop1"] = float(np.mean([np.argmax(np.mean(v, 0)) == labels.index(k[0]) for k, v in recs.items()]))
             res["recordings"] = len(recs)
+            res["perLabel"] = {}
+            for lab in sorted(set(r[0] for r in rows)):
+                m = y == labels.index(lab)
+                taken = np.bincount(top5[m, 0], minlength=len(labels))
+                res["perLabel"][lab] = {
+                    "clips": int(m.sum()), "top1": float(np.mean(top5[m, 0] == y[m])),
+                    "top5": float(np.mean((top5[m] == y[m, None]).any(1))),
+                    "takenFor": {labels[i]: int(taken[i]) for i in np.argsort(-taken)[:5] if taken[i]}}
+                p = res["perLabel"][lab]
+                print(f"      {lab:16s} {p['clips']:4d} clips: top1 {p['top1']:.2f}, top5 {p['top5']:.2f}; named as "
+                      + ", ".join(f"{k} {v}" for k, v in p["takenFor"].items()), flush=True)
             res["pairs"] = {}
             for r, ns in PAIRS:
                 if r not in labels or not np.any(y == labels.index(r)):

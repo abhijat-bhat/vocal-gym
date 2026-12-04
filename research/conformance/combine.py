@@ -6,7 +6,7 @@
              named
   combined   flagged when either passes its threshold. The two thresholds share one budget: both are set at the
              same quantile of correct singing, chosen so that together they flag 2% of correct windows (about 0.4
-             flags a minute).
+             flags a minute). Saved per raga as `thresholds`, for scoring new singing (evaluate_singer.py).
 
 Each flag alone is also read at 2% of correct windows, for comparison. Tests: held-out windows of each neighbour
 raga (real singing of the raga a singer might drift into), and the warped held-out windows of each mistake class
@@ -63,7 +63,8 @@ def main():
             return {"neighbourAlone": float(np.mean(nb > alone_nb)), "mistakeAlone": float(np.mean(mc > alone_mc)),
                     "combined": float(np.mean((nb > t_nb) | (mc > t_mc))), "windows": int(len(rows))}
 
-        row = {"correctWindows": int(len(nb0)), "combinedFalseFlags": fa, "neighbours": {}, "mistakes": {}}
+        row = {"correctWindows": int(len(nb0)), "combinedFalseFlags": fa, "neighbours": {}, "mistakes": {},
+               "thresholds": {"neighbour": float(t_nb), "mistake": float(t_mc), "rate": RATE}}   # read by evaluate_singer.py
         for j in NEIGHBOURS[r]:
             if j in ragas:
                 row["neighbours"][j] = {**caught(logp[scored & (y == ragas.index(j))]), "basis": NEIGHBOURS[r][j]}

@@ -2,12 +2,12 @@
 
 Research code for the raga conformance coach, scoped for now to Mayamalavagowla, Mohanam, Kharaharapriya and Kalyani. The plan and the literature are in `docs/research/raga-conformance-coach.md`. Nothing here is part of the engine (`src/engine` stays dependency-free).
 
-Sections 1 to 4 need Python 3 with `numpy` (and `matplotlib` for plots). Sections 5 to 7 also need PyTorch, scikit-learn and the pitch trackers; on this project they live in a virtual environment inside the ignored `tmp/` folder, made with every cache on the project's drive:
+Sections 1 to 4 need Python 3 with `numpy` (and `matplotlib` for plots). Sections 5 to 8 also need PyTorch, scikit-learn, librosa (for planting mistakes) and the pitch trackers; on this project they live in a virtual environment inside the ignored `tmp/` folder, made with every cache on the project's drive:
 
 ```
 python -m venv tmp/venv
 tmp/venv/Scripts/python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
-tmp/venv/Scripts/python -m pip install numpy scipy pandas scikit-learn matplotlib soundfile mir_eval onnx onnxruntime pesto-pitch torchcrepe swift-f0 rmvpe-onnx
+tmp/venv/Scripts/python -m pip install numpy scipy pandas scikit-learn matplotlib soundfile mir_eval onnx onnxruntime pesto-pitch torchcrepe swift-f0 rmvpe-onnx librosa
 ```
 
 Run with `python -I`, as the other research scripts are. Downloads go to `data/` and outputs to `out/`; both are ignored by git.
@@ -86,3 +86,22 @@ python -I raga150_check.py SPACE_DIR out/raga150.json data/saraga_audio data/hf_
 ```
 
 `fetch_saraga_audio.py` reads Saraga 1.5's metadata from its 14 GB zip by range requests and fetches only the start of each wanted MP3 (mix and, where there is one, the vocal track) with its tonic and MusicBrainz id. `extract_hf_clips.py` unpacks `sarayusapa/carnatic-ragas` with each clip's Sa; it states no licence, so it is for private evaluation only. `verify_tonic.py` checks each stated Sa against the raga's own swaras under all twelve shifts. `raga150_check.py` tests `jeevster/carnatic-raga-classifier` (its Space downloaded to `SPACE_DIR`; no licence, evaluation only) on 30, 10 and 5 s clips. Written up in section 10.7 of the research document.
+
+## 8. A singer's recordings, and scoring audio end to end
+
+```
+python -I ingest_recordings.py data/recordings [--pitch]       # check a session against the protocol; write its manifest
+python -I evaluate_singer.py data/recordings out/eval_singer   # score it: report.json and flags.csv
+python -I plant_mistakes.py data/hf_clips data/planted_hf --labels Mayamalavagowla --per-label 250
+python -I evaluate_singer.py data/planted_hf out/eval_planted_hf
+```
+
+The singer records with `recording-kit/` (its README: what to sing for Mayamalavagowla and Mohanam, the mistakes to plant and their label codes, naming, the sheet) and runs `ingest_recordings.py` after each session: it checks every take (WAV, mono, sample rate, clipping, level, the opening silence, the file name against the sheet, the Sa's name against its Hz, and every label against the raga's codes) and, with `--pitch`, the stated Sa against the singing. It writes `manifest.json` for the takes that pass, and a tally against the protocol's goals.
+
+`evaluate_singer.py` hears a recording as the coach would: pitch from RMVPE and YIN, cents above the take's Sa (moved by whole octaves to where CompMusic's singing sits, since a Sa is often stated an octave above the singer's), then the held-note rule and the contrast model saved by `contrast.py --final`, through the combined flag at the thresholds `combine.py` saved (3 s windows every second; overlapping flagged windows are one flag, named by the strongest). With labels, each is caught when a flag overlaps it within 0.5 s, and named when the flag's swara is the label's; flags overlapping no label are false flags. It reads any manifest (`fetch_saraga_audio.py`, `extract_hf_clips.py`, `plant_mistakes.py`, `ingest_recordings.py`); `--skip-suspect` leaves out takes whose stated Sa fails `verify_tonic.check`. `flags.csv` lists every flag with empty `verdict` and `comment` columns, for the singer's review.
+
+`plant_mistakes.py` makes a test set of mistakes inside real audio before the singer's arrive: in each take it finds stretches of 0.3–1.5 s that stay in one swara's region, and pitch-shifts the audio of that stretch alone by the semitone of one of the raga's mistake classes (a held or moving `SW <new> for <old>` label), keeping only shifts the pitch tracker confirms. Anything else sounding at that moment (a drone) shifts too, and a planted mistake is not a real one; it tests the chain, not the singer.
+
+Thresholds for other singers: the CompMusic ones do not carry over (section 10.8 of the research document), so set them on correct takes and test on others: `evaluate_singer.py CORRECT_DIR OUT --calibrate out/calib` writes `out/calib_<tracker>.json`, and `evaluate_singer.py TEST_DIR OUT --combine out/calib_rmvpe.json` scores with it. Never test on the takes that set them.
+
+`python -I compare_pitch_sources.py data/compmusic data/saraga_audio out/pitch_sources_vocal.json [--track mix]` puts each performance that is in both Saraga and CompMusic through both pitch sources (CompMusic's contour and RMVPE on Saraga's audio), aligned in time and with the same Sa, and compares their frames and the model's flags: it separates the tracker from the singing.

@@ -1,0 +1,38 @@
+Mohanam: S R2 G3 P D2 (no M, no N). Copy a line into an Audacity label (Ctrl+B).
+
+A swara Mohanam does not use (plant each held and in passing)
+VJ M1
+VJ M2
+VJ N2
+VJ N3
+
+Wrong swara in place of the right one
+SW R1 for R2
+SW G2 for G3
+SW D1 for D2
+
+Gamaka
+GM plain runs
+
+Intonation: the swara, then cents sharp (+) or flat (-)
+IN R2 +25
+IN R2 -25
+IN G3 +25
+IN G3 -25
+IN D2 +25
+IN D2 -25
+IN D2 +50
+
+A slip you did not plan, in any take
+ACC M1
+ACC M2
+ACC N2
+ACC N3
+ACC R1 for R2
+ACC G2 for G3
+ACC D1 for D2
+
+A phrase that drifts into another raga
+DR Kalyani
+DR Madhyamavati
+DR Bilahari
