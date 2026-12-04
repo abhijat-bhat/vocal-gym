@@ -240,7 +240,7 @@ Compute is not the constraint. Pitch extraction is a one-off pass over the audio
 3. **The pitch trackers** (done, 3 December 2026; section 10.4), and **Sing and see** in the app with YIN and the held-note rule.
 4. **Beyond the named neighbour** (done, 3 December 2026; section 10.5): the "any other raga" flag tried and dropped; twenty mistake classes; the leave-one-raga-out test; all 40 ragas; the combined flag. The chosen model on all four folds, then trained on every window and saved with its thresholds, done 4 December 2026; also the stated Sa of the test audio checked, and a pretrained 150-raga classifier tried (section 10.7); and the whole chain run on real audio, with mistakes planted in it and thresholds recalibrated (section 10.8).
 5. **First batch of your recordings: Mayamalavagowla and Mohanam** (chosen 3 December 2026: Mayamalavagowla is where learners start and the only one of the four with no trustworthy test audio elsewhere, Saraga having none; Mohanam's varjya mistakes are the easiest to hear and label): the pitch trackers on your voice; the rules and the contrast model on your correct singing (false alarms) and your deliberate mistakes (detection).
-6. **Into the app** (the contrast model as ONNX), and a teacher's review of a sample of flags, which also gives a tolerance profile per teacher [P7].
+6. **Into the app** (the contrast model as ONNX), and a teacher's review of a sample of flags, which also gives a tolerance profile per teacher [P7]. The export and the engine's reading of the model are done (4 December 2026; section 10.10); running it in the app waits for milestone 5.
 
 ---
 
@@ -581,6 +581,15 @@ A small gain, on small samples (8–22 mistakes a kind); on Kharaharapriya's cli
 | Planted wrong swaras held (267) | 85% | 89% |
 
 It holds up on Mayamalavagowla. It does not carry to the other ragas as tuned: on Mohanam (Saraga) it flags correct singing 0.86 times a minute and on Kalyani 0.45, almost all just below a swara the raga uses (G2 under G3, N2 under N3, M1 under M2): the lower turn of a correct gamaka that dips beneath its swara. In Mayamalavagowla G oscillates against M above it (its profile), so its lower turns do not fall there. So the rule is raga-specific: it runs only for the ragas it was tuned on (`TURN["ragas"]`, Mayamalavagowla), and each further raga needs its own tuning, ideally on the singer's takes. It stays in research until it is tested on the singer's Mayamalavagowla with YIN, the app's tracker.
+
+### 10.10 The model ready for the device, not yet in the app
+
+So that the model can later run where the sound is, on the singer's device, its two halves are ready and checked against the research code:
+
+- **The export** (`research/conformance/export_onnx.py`). The final model with its log-softmax, as ONNX (opset 17, 346 KB): input `pos`, a batch of 6 × 300 windows; output `logp`, the 40 ragas then the 20 mistake classes. On 256 windows of the four ragas it matches PyTorch to within 1e-5 in log-probability, with the same top class on every one. Beside it, `raga-coach.json` holds what is needed to read it: the classes, the windowing, and for each of the four ragas its thresholds and the neighbours its flag reads (Mayamalavagowla's without Saveri, section 10.9). `--combine` takes a singer's calibrated thresholds (`evaluate_singer.py --calibrate`) in place of CompMusic's.
+- **The reading, in the engine** (`src/engine/conformance-model.js`, dependency-free like the rest of the engine). Everything around the model: tracker frames onto the 10 ms grid, the octave shift (rounding halves to even, as numpy does), the 3 s windows every second, the six input channels, and the combined flag with its merging and naming of flags. `test/conformance-model.test.js` checks each step against the research code's own output on a real Mayamalavagowla contour sung an octave low, with M1 warped to M2 in one window and a gap (`export_onnx.py --fixture`): the same grid, windows and flags, and the input within 1e-4. The planted M2 is flagged and named.
+
+The model is not run by the app. It waits for the singer's takes: calibration and fine-tuning on them, and a test on sessions it never saw (10.8). Running it in a browser would also add the app's first library (`onnxruntime-web`), a decision for the team. The legacy TorchScript exporter is used; PyTorch now prefers its newer exporter, which needs `onnxscript`.
 
 ---
 
