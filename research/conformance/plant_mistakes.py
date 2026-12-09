@@ -19,7 +19,7 @@ spectral envelope, so the formants stay where the singer's were; the phase vocod
 them with the pitch, about 6% for a semitone. `--seed` and `--gap` choose and space the stretches.
 
     python -I plant_mistakes.py AUDIO_DIR OUT_DIR --labels Mayamalavagowla,Mohanam [--per-label N] [--max-s 600]
-        [--seed 11] [--gap 4] [--sham 0] [--method librosa|world]
+        [--seed 11] [--gap 4] [--sham 0] [--method librosa|world] [--min-len 0.3] [--max-len 1.5]
 
 AUDIO_DIR has a manifest.json (fetch_saraga_audio.py, extract_hf_clips.py, ingest_recordings.py); a vocal track is
 used where there is one, and mixes with accompaniment are skipped. OUT_DIR gets WAVs, Audacity label files and a
@@ -89,6 +89,8 @@ def main():
     ap.add_argument("--gap", type=float, default=GAP, help="s at least between planted stretches")
     ap.add_argument("--sham", type=float, default=0.0, help="share of stretches processed with no shift (a control)")
     ap.add_argument("--method", choices=["librosa", "world"], default="librosa")
+    ap.add_argument("--min-len", type=float, default=MIN_S, help="s, the shortest stretch planted")
+    ap.add_argument("--max-len", type=float, default=MAX_S, help="s, the longest stretch planted")
     a = ap.parse_args()
     from rmvpe_onnx import RMVPE
     from pitch_bench import rmvpe_long
@@ -123,7 +125,7 @@ def main():
         by_class = []
         for cls in substitutions([r]):
             cand = [(s, e, cls, src, dst) for lo, src, dst, hi in cls["warps"]
-                    for s, e in regions(c, lo, src, hi) if MIN_S <= (e - s) * 0.01 <= MAX_S]
+                    for s, e in regions(c, lo, src, hi) if a.min_len <= (e - s) * 0.01 <= a.max_len]
             rng.shuffle(cand)
             by_class.append(cand)
         rng.shuffle(by_class)

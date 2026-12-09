@@ -50,7 +50,8 @@ def rate(k, n):
 class Reader:
     """A take's contour, rule flags and model window scores, computed once."""
 
-    def __init__(self, scorer, meta, trk, r, neighbours, max_s, cache):
+    def __init__(self, scorer, meta, trk, r, neighbours, max_s, cache, sustained=False):
+        self.sustained = sustained
         from contrast import NEIGHBOURS
         self.scorer, self.meta, self.trk, self.r, self.max_s, self.cache = scorer, meta, trk, r, max_s, cache
         ragas = meta["ragas"]
@@ -71,7 +72,7 @@ class Reader:
         turns = turn_flags(grid, c, self.positions, TURN["dwell"], TURN["margin"], TURN["prominence"]) if self.r in TURN["ragas"] else []
         return {"grid": grid, "starts": starts, "lp": lp, "nb": nb, "mc": mc,
                 "voicedMinutes": float(np.sum(~np.isnan(c)) * GRID / 60.0),
-                "rule": held_flags(grid, c, self.positions), "turn": turns,
+                "rule": held_flags(grid, c, self.positions, self.sustained), "turn": turns,
                 "saCheck": check(t, np.where(hz > 0, hz, 0.0), tonic, sorted(self.positions))}
 
     def model_events(self, d, thr):
@@ -159,6 +160,7 @@ def main():
     ap.add_argument("--concert", default="out/combine40_swara.json", help="CompMusic's thresholds")
     ap.add_argument("--max-s", type=float, default=800.0)
     ap.add_argument("--cache", default="out/pitch_cache")
+    ap.add_argument("--sustained", action="store_true", help="the held-note rule on held and sustained notes, as the app reads")
     a = ap.parse_args()
     import torch
     torch.set_num_threads(max(1, (os.cpu_count() or 2) // 2))
@@ -171,12 +173,12 @@ def main():
     trackers = a.trackers.split(",")
     trk = Trackers(trackers)
     rates = [float(v) for v in a.rates.split(",")]
-    report = {"raga": a.raga, "model": a.model, "planted": a.planted.split(","), "rates": rates, "byTracker": {}}
+    report = {"raga": a.raga, "sustained": a.sustained, "model": a.model, "planted": a.planted.split(","), "rates": rates, "byTracker": {}}
     for tn in trackers:
         print(f"{tn}: reading takes", flush=True)
         app = json.load(open(a.app.format(tracker=tn)))[r]
         neighbours = app.get("flagNeighbours")   # the app's flag neighbours (same-swara neighbours left out)
-        reader = Reader(scorer, meta, trk, r, neighbours, a.max_s, a.cache)
+        reader = Reader(scorer, meta, trk, r, neighbours, a.max_s, a.cache, a.sustained)
         man = json.load(open(os.path.join(a.correct, "manifest.json"), encoding="utf-8"))["recordings"]
         correct = {}
         for rec in man:

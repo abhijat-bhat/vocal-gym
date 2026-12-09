@@ -13,7 +13,7 @@
    the raga's nearest swara (at concert singers' middle, where measured) over the drone, and "Sing it again" listens to a
    short retake and reads it with the same held-note rule. "Where you hold each swara" sets the take's held swaras against
    concert singers' in the review. */
-import { PitchFollower, medianSmooth, heldNotes, readHeld, POSITION_NAMES } from '/engine/pitch-track.js';
+import { PitchFollower, medianSmooth, holdNotes, readHeld, POSITION_NAMES } from '/engine/pitch-track.js';
 import { droneFor, cueNote, audioNow, saHz, settings, setSetting, SA, stop as stopAudio } from '../audio.js';
 import { pageHead, esc, $, ragaPicker } from '../ui.js';
 
@@ -144,7 +144,7 @@ export function mount(root, meta) {
   function reread() {
     const recent = frames.filter(f => f.t >= Math.max(0, frames.length ? frames[frames.length - 1].t - 6 : 0));
     const times = recent.map(f => f.t), cents = medianSmooth(recent.map(f => f.c));
-    const read = readHeld(heldNotes(times, cents), positions());
+    const read = readHeld(holdNotes(times, cents), positions());
     const from = times.length ? times[0] : 0;
     heard = heard.filter(n => n.end < from).concat(read);
     listHeld(); listInton();
@@ -500,7 +500,7 @@ export function mount(root, meta) {
     const out = $('#s-rv-out', root), times = fr.map(q => q.t), cents = medianSmooth(fr.map(q => q.c));
     const sung = cents.filter(c => !Number.isNaN(c)).length * 0.01;
     if (sung < 0.5) { out.textContent = 'Nothing was heard. Check the microphone, and sing a little louder.'; return; }
-    const read = readHeld(heldNotes(times, cents), positions());
+    const read = readHeld(holdNotes(times, cents), positions());
     const foreign = read.filter(n => n.flag === 'foreign'), same = foreign.filter(n => n.name === f.what);
     const want = new Set(ts.map(pcOf)), on = read.filter(n => n.inRaga && want.has(n.pc) && n.end - n.start >= 0.15);
     let msg;

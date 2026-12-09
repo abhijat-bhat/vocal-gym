@@ -806,6 +806,7 @@ var VGEngine = (() => {
     SARALI_1: () => SARALI_1,
     SEMI: () => SEMI,
     SOLLU: () => SOLLU,
+    SUSTAIN_DEFAULTS: () => SUSTAIN_DEFAULTS,
     TEER: () => TEER,
     TICKS: () => TICKS,
     TURN_DEFAULTS: () => TURN_DEFAULTS,
@@ -842,6 +843,7 @@ var VGEngine = (() => {
     gridContour: () => gridContour,
     hamming: () => hamming,
     heldNotes: () => heldNotes,
+    holdNotes: () => holdNotes,
     idiomatic: () => idiomatic,
     jathi: () => jathi,
     jathiToScript: () => jathiToScript,
@@ -924,6 +926,7 @@ var VGEngine = (() => {
     summariseProbe: () => summariseProbe,
     sustainLayout: () => sustainLayout,
     sustainText: () => sustainText,
+    sustainedNotes: () => sustainedNotes,
     swaraTime: () => swaraTime,
     syllableOf: () => syllableOf,
     tala: () => tala,
@@ -7306,7 +7309,7 @@ var VGEngine = (() => {
 
   // src/engine/pitch-track.js
   var PITCH_DEFAULTS = Object.freeze({ hop: 0.01, win: 0.05, fmin: 65, fmax: 1100, threshold: 0.12, targetRate: 24e3 });
-  var HELD_DEFAULTS = Object.freeze({ tol: 30, minDur: 0.08, minHold: 0.15, margin: 35, smooth: 5 });
+  var HELD_DEFAULTS = Object.freeze({ tol: 30, minDur: 0.08, minHold: 0.15, margin: 35, sustainMargin: 50, smooth: 5 });
   var POSITION_NAMES = Object.freeze(["S", "R1", "R2", "G2", "G3", "M1", "M2", "P", "D1", "D2", "N2", "N3"]);
   function factorFor(rate, target) {
     return Math.max(1, Math.round(rate / target));
@@ -7444,6 +7447,56 @@ var VGEngine = (() => {
     }
     return notes;
   }
+  var SUSTAIN_DEFAULTS = Object.freeze({ avg: 0.2, minVoiced: 0.7, tol: 25, minDur: 0.4, spread: 70, skew: 15 });
+  function sustainedNotes(times, cents2, opts) {
+    const o = { ...SUSTAIN_DEFAULTS, ...opts || {} }, n = cents2.length;
+    if (n < 3) return [];
+    const hop = (times[n - 1] - times[0]) / (n - 1) || 0.01, h = Math.max(1, Math.round(o.avg / hop / 2));
+    const sum3 = new Float64Array(n + 1), cnt = new Float64Array(n + 1);
+    for (let i = 0; i < n; i++) {
+      const v = !Number.isNaN(cents2[i]);
+      sum3[i + 1] = sum3[i] + (v ? cents2[i] : 0);
+      cnt[i + 1] = cnt[i] + (v ? 1 : 0);
+    }
+    const avg = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      const a = Math.max(0, i - h), b = Math.min(n, i + h + 1), k = cnt[b] - cnt[a];
+      avg[i] = k > 0 && k >= o.minVoiced * (b - a) ? (sum3[b] - sum3[a]) / k : NaN;
+    }
+    const out = [], first = (t) => {
+      let lo = 0, hi = n;
+      while (lo < hi) {
+        const m = lo + hi >> 1;
+        if (times[m] < t) lo = m + 1;
+        else hi = m;
+      }
+      return lo;
+    };
+    for (const seg of heldNotes(times, avg, { tol: o.tol, minDur: o.minDur })) {
+      const v = [];
+      for (let i = first(seg.start); i < n && times[i] <= seg.end; i++) if (!Number.isNaN(cents2[i])) v.push(cents2[i]);
+      if (v.length < 3) continue;
+      const mean = v.reduce((x, y) => x + y, 0) / v.length;
+      const dev = v.map((c) => Math.abs(c - mean)).sort((x, y) => x - y), sorted = v.slice().sort((x, y) => x - y);
+      const p90 = dev[Math.min(dev.length - 1, Math.floor(0.9 * dev.length))], median2 = sorted[sorted.length >> 1];
+      if (p90 <= o.spread && Math.abs(median2 - mean) <= o.skew) out.push({ start: seg.start, end: seg.end, cents: mean, sustained: true });
+    }
+    return out;
+  }
+  function holdNotes(times, cents2, opts) {
+    const o = { ...HELD_DEFAULTS, ...opts || {} }, held = heldNotes(times, cents2, o);
+    const sus = sustainedNotes(times, cents2, o.sustain).map((s) => ({ ...s }));
+    const rest = [];
+    for (const nt of held) {
+      const k = Math.round(nt.cents / 100), near = (c, m) => Math.abs(c - 100 * Math.round(c / 100)) <= m;
+      const s = sus.find((x) => nt.start < x.end && nt.end > x.start && Math.round(x.cents / 100) === k && near(x.cents, o.sustainMargin) === near(nt.cents, o.margin));
+      if (s) {
+        s.start = Math.min(s.start, nt.start);
+        s.end = Math.max(s.end, nt.end);
+      } else rest.push(nt);
+    }
+    return rest.concat(sus).sort((a, b) => a.start - b.start);
+  }
   function positionOf(cents2) {
     const k = Math.round(cents2 / 100), pc = (k % 12 + 12) % 12;
     return { octave: Math.floor(k / 12), pc, dev: cents2 - 100 * k, name: POSITION_NAMES[pc] };
@@ -7452,7 +7505,7 @@ var VGEngine = (() => {
     const o = { ...HELD_DEFAULTS, ...opts || {} }, allowed = new Set([...positions].map((p) => (p % 12 + 12) % 12));
     return notes.map((nt) => {
       const p = positionOf(nt.cents), long = nt.end - nt.start >= o.minHold, inRaga = allowed.has(p.pc);
-      const flag = !long || inRaga ? null : Math.abs(p.dev) <= o.margin ? "foreign" : "between";
+      const flag = !long || inRaga ? null : Math.abs(p.dev) <= (nt.sustained ? o.sustainMargin : o.margin) ? "foreign" : "between";
       return { ...nt, ...p, inRaga, flag };
     });
   }

@@ -659,6 +659,29 @@ The session of section 10.11 has no mistake labels, so wrong swaras were planted
 - The out-of-sample thresholds come from 6–10 minutes of other singing from the same session.
 - A real wrong swara is not a shifted right one: a learner's real mistakes, labelled, remain the test (milestone 5).
 
+### 10.13 A sustained wrong swara, with vibrato: sustained notes
+
+The held-note rule reads constant-pitch notes: the pitch within 30 cents of its running mean for at least 80 ms. A voice that holds a swara with a vibrato wider than about ±30 cents breaks into pieces too short to judge. A stress test, a synthetic voice holding each of the 11 positions above Sa for 0.5, 1 and 2 s, low and high voices and three octaves, read through the app's whole-take and live paths, showed it (9 December 2026, `tmp`-only harness; 34 holds a condition):
+
+| Sustained wrong swara | Held notes alone | Held and sustained notes |
+| --- | --- | --- |
+| Steady, 20–30 cents off, drifting, gliding in, with breaths, 10 dB noise | 100% | 100% |
+| Vibrato ±25 cents | 100% | 100% |
+| Vibrato ±45 or ±70 cents, also with noise, drift or breaths | **0%** | 100% |
+| A kampita ±100 or ±150 cents, even or lopsided (not a wrong swara) | 0% | 0% |
+| A repeated sweep (not a wrong swara) | 0% | 0% |
+
+**Sustained notes** (`sustainedNotes` in `src/engine/pitch-track.js`, `contour.sustained_segments`, equal on a shared fixture). The contour is averaged over 0.2 s, which cancels a 4.5–7 Hz vibrato to within a few cents and bridges dropouts where 70% of the window is voiced. Its constant-pitch runs (25 cents) of 0.4 s or more, a note of about 0.6 s, are kept when the voice itself stays within 70 cents of their middle for 90% of frames and swings evenly about it (mean and median within 15 cents). The spread separates vibrato from a kampita: at 80 cents, a ±100-cent kampita was read as a note 35–53% of the time (the tracker's 50 ms window and the smoothing shave about a fifth off its swing); at 70, never, while ±70-cent vibrato is still always found. A swing of ±100 cents cannot be told from a kampita by its pitch, and is not read. `holdNotes` joins held and sustained notes: a held note on the same position that the rule reads alike is absorbed into the sustained note, and every other is kept, so merging never takes a flag away. A sustained note is read against 50 cents rather than 35, which is its nearest position.
+
+**On concert singing** (`sustain_check.py`, 480 CompMusic recordings, tani left out, the rule at 0.15 s):
+- False flags on each raga's own recordings: Mayamalavagowla 0.095 → 0.104 a minute, Mohanam 0.283 → 0.294, Kharaharapriya 0.324 → 0.324, Kalyani 0.213 → 0.240: 11 more flags in 806 minutes. With a 0.25 s run instead of 0.4 s there were 48 more, nearly all from sustains under half a second (17 on Kalyani's R1), so the longer run was kept.
+- On other ragas' recordings, none of the 186,000 flags of held notes alone is lost, and the time flagged rises 14–16% (whole sustains are covered).
+- The 50-cent margin for sustained notes adds 23 flags in the same 806 minutes (none in Mayamalavagowla), one in about 35 minutes, and about 6,000 on other ragas' recordings (12–21% more).
+
+**On the singer's voice** (`plant_mistakes.py --min-len 0.8 --max-len 2.5`, whole held notes of the correct takes moved a semitone, phase vocoder and WORLD, a fifth of them sham): 21 sustained wrong swaras of 0.8–2.5 s. Held notes alone catch 19 (90%); the two missed were held 1.4–1.6 s, 36–37 cents from the wrong swara, where the singer's own swara had been sharp. With sustained notes and their margin, 21 of 21 (Wilson 85–100%), each named, with both trackers and both shifters. The rule's false flags on the correct takes are unchanged (0.87 a minute with YIN), and no sham stretch is flagged. This voice holds steadily, so its catches come from the margin, not the vibrato.
+
+**In the app.** The take review, the live line and the retake read `holdNotes`. A sustained wrong swara is found live about 0.6 s after it begins.
+
 ## 11. Risks and open questions
 
 - **One voice.** A model trained mostly on one singer may treat that singer's habits as the raga. The CompMusic professionals and other singers' test takes are the check.

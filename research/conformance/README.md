@@ -107,6 +107,12 @@ python -I plant_mistakes.py data/recordings out/planted_day1/librosa_s11 --label
 python -I catch_rate.py --planted out/planted_day1/librosa_s11,out/planted_day1/world_s11 --out out/catch_rate_day1
 ```
 
+`sustain_check.py` measures sustained notes (section 10.13) on the CompMusic recordings: false flags on each raga's own recordings and flags on others', with held notes alone and with held and sustained notes, the time flagged, and any old flag lost. `plant_mistakes.py --min-len 0.8 --max-len 2.5` plants whole sustained notes; `catch_rate.py --sustained` reads them as the app does (`evaluate_singer.held_flags(..., sustained=True)`).
+
+```
+python -I sustain_check.py data/compmusic out/sustain_check
+```
+
 `catch_rate.py` scores the planted takes and the correct takes they came from with the held-note rule, the turning-point rule and the model. It reports the catch rate of each part and of all together (held and moving, by swara, by take, with Wilson intervals), whether the planted swara is named, false flags a minute on the correct takes, and the sham control against the same stretches untouched. The model's thresholds are set leave one take out, at several rates, with the app's in-sample thresholds and CompMusic's beside them. Each planting run is reported alone: seeds often choose the same stretches, so runs are replications. Section 10.12 of the research document.
 
 Thresholds for other singers: the CompMusic ones do not carry over (section 10.8 of the research document), so set them on correct takes and test on others: `evaluate_singer.py CORRECT_DIR OUT --calibrate out/calib` writes `out/calib_<tracker>.json`, and `evaluate_singer.py TEST_DIR OUT --combine out/calib_rmvpe.json` scores with it. Never test on the takes that set them.

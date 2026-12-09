@@ -10,7 +10,7 @@
    Browser-safe and dependency-free; the same input gives the same output. */
 
 export const PITCH_DEFAULTS = Object.freeze({ hop: 0.01, win: 0.05, fmin: 65, fmax: 1100, threshold: 0.12, targetRate: 24000 });
-export const HELD_DEFAULTS = Object.freeze({ tol: 30, minDur: 0.08, minHold: 0.15, margin: 35, smooth: 5 });
+export const HELD_DEFAULTS = Object.freeze({ tol: 30, minDur: 0.08, minHold: 0.15, margin: 35, sustainMargin: 50, smooth: 5 });
 export const POSITION_NAMES = Object.freeze(['S', 'R1', 'R2', 'G2', 'G3', 'M1', 'M2', 'P', 'D1', 'D2', 'N2', 'N3']);
 
 function factorFor(rate, target) { return Math.max(1, Math.round(rate / target)); }
@@ -134,6 +134,54 @@ export function heldNotes(times, cents, opts) {
   return notes;
 }
 
+/* Sustained notes, for a swara held with vibrato (v0.12). heldNotes needs the pitch within `tol` cents of its running mean,
+   so a voice with a vibrato wider than about ±30 cents breaks into pieces too short to judge, and a sustained wrong swara
+   was missed (a synthetic voice holding it 2 s at ±45 cents: none caught). Here the contour is first averaged over `avg`
+   seconds, which cancels a 4.5-7 Hz vibrato to within a few cents and bridges short dropouts (where at least `minVoiced`
+   of the window is voiced), and its constant-pitch runs of `minDur` seconds or more are kept when the voice itself stays
+   within `spread` cents of their middle for 90% of the frames and swings evenly about it (mean and median within `skew`).
+   A kampita between two swaras swings wider than `spread`, so its middle, which can fall on a third position, is not
+   read as a note. With the default 0.2 s average and 0.4 s run, a sustain of about 0.6 s or more is found (shorter ones with vibrato added false flags on concert singing; section 10.13).
+   Returns { start, end, cents, sustained: true }. Settings measured in section 10.13 of the research
+   document. */
+export const SUSTAIN_DEFAULTS = Object.freeze({ avg: 0.2, minVoiced: 0.7, tol: 25, minDur: 0.4, spread: 70, skew: 15 });
+export function sustainedNotes(times, cents, opts) {
+  const o = { ...SUSTAIN_DEFAULTS, ...(opts || {}) }, n = cents.length;
+  if (n < 3) return [];
+  const hop = (times[n - 1] - times[0]) / (n - 1) || 0.01, h = Math.max(1, Math.round(o.avg / hop / 2));
+  const sum = new Float64Array(n + 1), cnt = new Float64Array(n + 1);
+  for (let i = 0; i < n; i++) { const v = !Number.isNaN(cents[i]); sum[i + 1] = sum[i] + (v ? cents[i] : 0); cnt[i + 1] = cnt[i] + (v ? 1 : 0); }
+  const avg = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const a = Math.max(0, i - h), b = Math.min(n, i + h + 1), k = cnt[b] - cnt[a];
+    avg[i] = k > 0 && k >= o.minVoiced * (b - a) ? (sum[b] - sum[a]) / k : NaN;
+  }
+  const out = [], first = t => { let lo = 0, hi = n; while (lo < hi) { const m = (lo + hi) >> 1; if (times[m] < t) lo = m + 1; else hi = m; } return lo; };
+  for (const seg of heldNotes(times, avg, { tol: o.tol, minDur: o.minDur })) {
+    const v = [];
+    for (let i = first(seg.start); i < n && times[i] <= seg.end; i++) if (!Number.isNaN(cents[i])) v.push(cents[i]);
+    if (v.length < 3) continue;
+    const mean = v.reduce((x, y) => x + y, 0) / v.length;
+    const dev = v.map(c => Math.abs(c - mean)).sort((x, y) => x - y), sorted = v.slice().sort((x, y) => x - y);
+    const p90 = dev[Math.min(dev.length - 1, Math.floor(0.9 * dev.length))], median = sorted[sorted.length >> 1];
+    if (p90 <= o.spread && Math.abs(median - mean) <= o.skew) out.push({ start: seg.start, end: seg.end, cents: mean, sustained: true });
+  }
+  return out;
+}
+/* Held notes and sustained notes together, for the held-note rule. A held note overlapping a sustained one on the same
+   position, and read alike by the rule (each against its own margin, `margin` and `sustainMargin`), is the same note: it is absorbed,
+   and the sustained note spans both. Any other held note is kept, so merging never takes a flag away. */
+export function holdNotes(times, cents, opts) {
+  const o = { ...HELD_DEFAULTS, ...(opts || {}) }, held = heldNotes(times, cents, o);
+  const sus = sustainedNotes(times, cents, o.sustain).map(s => ({ ...s }));
+  const rest = [];
+  for (const nt of held) {
+    const k = Math.round(nt.cents / 100), near = (c, m) => Math.abs(c - 100 * Math.round(c / 100)) <= m;
+    const s = sus.find(x => nt.start < x.end && nt.end > x.start && Math.round(x.cents / 100) === k && near(x.cents, o.sustainMargin) === near(nt.cents, o.margin));
+    if (s) { s.start = Math.min(s.start, nt.start); s.end = Math.max(s.end, nt.end); } else rest.push(nt);
+  }
+  return rest.concat(sus).sort((a, b) => a.start - b.start);
+}
 /* Octave (0 = madhya), position 0–11 and distance in cents from the 12-tone position. */
 export function positionOf(cents) {
   const k = Math.round(cents / 100), pc = ((k % 12) + 12) % 12;
@@ -142,12 +190,14 @@ export function positionOf(cents) {
 
 /* The held-note rule. `positions`: the raga's positions 0–11 (e.g. from its arohana and avarohana).
    Each held note gets: inRaga, and flag 'foreign' (held long enough, close to a position the raga does not use) or
-   'between' (held long enough, more than `margin` cents from every position) or null. */
+   'between' (held long enough, more than `margin` cents from every position) or null. A sustained note (holdNotes) is read
+   against `sustainMargin` (50 cents) instead, which reads it by its nearest position: held about 0.6 s or more, a swara
+   35-50 cents from a foreign position is heard as wrong, and on concert singing the wider margin added one false flag in about 35 minutes (section 10.13). */
 export function readHeld(notes, positions, opts) {
   const o = { ...HELD_DEFAULTS, ...(opts || {}) }, allowed = new Set([...positions].map(p => ((p % 12) + 12) % 12));
   return notes.map(nt => {
     const p = positionOf(nt.cents), long = nt.end - nt.start >= o.minHold, inRaga = allowed.has(p.pc);
-    const flag = !long || inRaga ? null : Math.abs(p.dev) <= o.margin ? 'foreign' : 'between';
+    const flag = !long || inRaga ? null : Math.abs(p.dev) <= (nt.sustained ? o.sustainMargin : o.margin) ? 'foreign' : 'between';
     return { ...nt, ...p, inRaga, flag };
   });
 }

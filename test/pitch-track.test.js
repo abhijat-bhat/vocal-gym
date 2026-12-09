@@ -1,8 +1,9 @@
 /* v0.12 pitch following and the held-note rule, on signals whose answer is known */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { trackPitch, PitchFollower, toCents, medianSmooth, heldNotes, positionOf, readHeld, ragaPositions, POSITION_NAMES } from '../src/engine/pitch-track.js';
+import { trackPitch, PitchFollower, toCents, medianSmooth, heldNotes, holdNotes, sustainedNotes, positionOf, readHeld, ragaPositions, POSITION_NAMES } from '../src/engine/pitch-track.js';
 import { melakarta, JANYA } from '../src/engine/ragas.js';
+import { readFileSync } from 'node:fs';
 
 const SR = 48000, SA = 220;
 /* a voice-like tone on a pitch curve f(t) in Hz (0 for silence), harmonics falling away */
@@ -102,4 +103,75 @@ test('Mohanam: any held M or N is foreign', () => {
   assert.deepEqual(mohanam, [0, 2, 4, 7, 9]);
   const read = readHeld([500, 600, 1000, 1100].map((c, i) => ({ start: i, end: i + 0.3, cents: c })), mohanam);
   assert.ok(read.every(r => r.flag === 'foreign'));
+});
+
+/* v0.12, sustained notes: a swara outside the raga held with vibrato, read from a sung signal end to end */
+const mayamalavagowla = () => ragaPositions(melakarta(15));
+function foreignHeld(seconds, f, positions, sa = SA) {
+  const r = trackPitch(sing(seconds, f), SR), c = medianSmooth(toCents(r.hz, sa));
+  return readHeld(holdNotes(Array.from(r.times), Array.from(c)), positions).filter(n => n.flag === 'foreign');
+}
+const around = (cents, depth, rate = 5.6) => t => (t < 0.5 || t > 2.5 ? SA : SA * Math.pow(2, (cents + depth * Math.sin(2 * Math.PI * rate * t)) / 1200));
+
+test('a sustained R2 in Mayamalavagowla is flagged once, steady or with vibrato up to about ±70 cents', () => {
+  assert.deepEqual(mayamalavagowla(), [0, 1, 4, 5, 7, 8, 11]);
+  for (const depth of [0, 25, 45, 70]) {
+    const got = foreignHeld(3, around(200, depth), mayamalavagowla());
+    assert.equal(got.length, 1, 'R2 at ±' + depth + ' cents: ' + JSON.stringify(got.map(n => [n.name, n.start, n.end])));
+    assert.equal(got[0].name, 'R2');
+    assert.ok(got[0].end - got[0].start > 1.6, 'R2 at ±' + depth + ': held ' + (got[0].end - got[0].start).toFixed(2) + ' s');
+  }
+  // held notes alone lose it once the vibrato is wider than their 30 cents: the reason sustained notes are read
+  const r = trackPitch(sing(3, around(200, 45)), SR), c = medianSmooth(toCents(r.hz, SA));
+  assert.equal(readHeld(heldNotes(Array.from(r.times), Array.from(c)), mayamalavagowla()).filter(n => n.flag === 'foreign').length, 0);
+});
+
+test('sustained notes: other foreign swaras, other octaves, a low voice, and a short sustain', () => {
+  const P = mayamalavagowla();
+  // G2, M2, D2 and N2 in the middle octave, D2 in the lower one and R2 in the upper one
+  for (const [c, name] of [[300, 'G2'], [600, 'M2'], [900, 'D2'], [1000, 'N2'], [-300, 'D2'], [1400, 'R2']]) {
+    const got = foreignHeld(3, around(c, 50), P);
+    assert.ok(got.length === 1 && got[0].name === name, c + ' cents: ' + JSON.stringify(got.map(n => n.name)));
+  }
+  const low = 130.81, g = t => (t < 0.5 || t > 2.5 ? low : low * Math.pow(2, (200 + 50 * Math.sin(2 * Math.PI * 5 * t)) / 1200));
+  assert.equal(foreignHeld(3, g, P, low).length, 1, 'a low voice');
+  const short = t => (t < 0.5 || t > 1.1 ? SA : SA * Math.pow(2, (200 + 45 * Math.sin(2 * Math.PI * 5.6 * t)) / 1200));
+  assert.equal(foreignHeld(1.6, short, P).length, 1, 'R2 sustained 0.6 s with vibrato');
+});
+
+test('not flagged: the raga’s own swaras with vibrato, a kampita between two swaras, and a sweep', () => {
+  const P = mayamalavagowla();
+  for (const c of [100, 400, 500, 800, 1100]) assert.equal(foreignHeld(3, around(c, 50), P).length, 0, c + ' cents with vibrato');
+  // a kampita swinging ±100 cents about R2 (between R1 and G2, both a semitone away): its middle is R2, but it is not a note
+  assert.equal(foreignHeld(3, around(200, 100, 5), P).length, 0, 'a kampita about R2');
+  const sweep = t => (t < 0.5 || t > 2.5 ? SA : SA * Math.pow(2, (50 + 300 * ((t - 0.5) % 0.6) / 0.6) / 1200));
+  assert.equal(foreignHeld(3, sweep, P).length, 0, 'a repeated sweep from S to G3');
+});
+
+test('sustained notes: silence and empty contours, and a dropout inside a sustain is bridged', () => {
+  assert.deepEqual(sustainedNotes([], []), []);
+  assert.deepEqual(sustainedNotes([0, 0.01, 0.02], [NaN, NaN, NaN]), []);
+  const t = Array.from({ length: 200 }, (_, i) => i * 0.01), c = t.map(x => 200 + 50 * Math.sin(2 * Math.PI * 5.5 * x));
+  for (let i = 90; i < 94; i++) c[i] = NaN;
+  const s = sustainedNotes(t, c);
+  assert.equal(s.length, 1);
+  assert.ok(Math.abs(s[0].cents - 200) < 10 && s[0].end - s[0].start > 1.5 && s[0].sustained);
+});
+
+test('a sustained swara 35-50 cents from a foreign position is flagged; a short held note there is only "between"', () => {
+  const P = mayamalavagowla();
+  const got = foreignHeld(3, around(560, 30), P);   // M1 sung 60 cents sharp for 2 s: 40 cents from M2
+  assert.equal(got.length, 1); assert.equal(got[0].name, 'M2');
+  const short = readHeld([{ start: 0, end: 0.3, cents: 560 }], P);
+  assert.equal(short[0].flag, 'between');
+  assert.equal(readHeld([{ start: 0, end: 1, cents: 560, sustained: true }], P)[0].flag, 'foreign');
+  // at 50 cents a sustained note is read by its nearest position: 545 is nearer M1, which the raga uses
+  assert.equal(readHeld([{ start: 0, end: 1, cents: 545, sustained: true }], P)[0].flag, null);
+});
+
+test('sustained and held notes equal the research code (contour.py) on its fixture', () => {
+  const d = JSON.parse(readFileSync(new URL('./fixtures/sustained-notes.json', import.meta.url), 'utf8'));
+  const c = Float64Array.from(d.c, v => (v === null ? NaN : v)), r = a => a.map(x => x.map(v => +(+v).toFixed(3)));
+  assert.deepEqual(r(sustainedNotes(d.t, c).map(n => [n.start, n.end, n.cents])), r(d.sustained));
+  assert.deepEqual(r(holdNotes(d.t, c).map(n => [n.start, n.end, n.cents, n.sustained ? 1 : 0])), r(d.hold));
 });

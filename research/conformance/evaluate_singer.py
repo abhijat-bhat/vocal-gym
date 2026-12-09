@@ -41,7 +41,7 @@ HOP = 100            # frames: a window every second
 MIN_VOICED = 0.5     # as windows.py
 COLLAR = 0.5         # s either side of a label
 TYPICAL = 900.0      # cents: CompMusic's singing has its median 800-1200 cents above Sa
-HELD = {"minHold": 0.15, "margin": 35.0}   # src/engine/pitch-track.js HELD_DEFAULTS
+HELD = {"minHold": 0.15, "margin": 35.0, "sustainMargin": 50.0}   # src/engine/pitch-track.js HELD_DEFAULTS
 # the turning-point rule (--turn): set by tune_turns.py on Mayamalavagowla clips kept apart from every test (section
 # 10.9). Only for the ragas it was tuned on: in Mohanam and Kalyani the lower turn of a correct gamaka (G3 dipping
 # towards G2, N3 towards N2) lands near a swara the raga does not use, and it fires 0.45-0.86 times a minute.
@@ -82,11 +82,18 @@ def octave_shift(c):
     return 0 if not len(v) else int(-np.round((np.median(v) - TYPICAL) / 1200.0))
 
 
-def held_flags(grid, c, positions):
+def held_flags(grid, c, positions, sustained=False):
+    """The held-note rule. With `sustained`, on held and sustained notes together (contour.hold_segments), as the app
+    reads since section 10.13; without, on held notes alone, as sections 9-10.12 measured."""
     out = []
-    for s, e, m in C.held_segments(grid, c):
+    if sustained:
+        rows = C.hold_segments(grid, c, HELD["margin"], HELD["sustainMargin"])
+    else:
+        h = C.held_segments(grid, c)
+        rows = np.c_[h, np.zeros(len(h))]
+    for s, e, m, sus in rows:
         oc, pc, dev = C.position(m)
-        if e - s >= HELD["minHold"] and int(pc) not in positions and abs(dev) <= HELD["margin"]:
+        if e - s >= HELD["minHold"] and int(pc) not in positions and abs(dev) <= (HELD["sustainMargin"] if sus else HELD["margin"]):
             out.append({"start": float(s), "end": float(e), "source": "rule", "kind": "held",
                         "what": C.PC_NAME[int(pc)], "score": float(e - s)})
     return out

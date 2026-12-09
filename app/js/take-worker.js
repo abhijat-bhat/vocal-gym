@@ -6,7 +6,7 @@
    In:  { id, samples?: Float32Array, sampleRate?, times?: Float64Array, hz?: Float64Array, sa, raga: { id, positions },
           ragas: [{ id, positions }], useModel }
    Out: { id, stage, done } as it goes, then { id, result } or { id, error }. */
-import { trackPitch, toCents, medianSmooth, heldNotes, readHeld } from '/engine/pitch-track.js';
+import { trackPitch, toCents, medianSmooth, holdNotes, readHeld } from '/engine/pitch-track.js';
 import { gridContour, octaveShift, windowStarts, modelInput, runModel, readModel, loadModel, turnFlags, mergeFlags, contourTime, fitShare, matchRagas, TURN_DEFAULTS, MODEL_INPUT } from '/engine/conformance-model.js';
 
 let model = null;
@@ -27,7 +27,7 @@ self.onmessage = async ({ data: q }) => {
     if (!times || !times.length) throw new Error('Nothing was heard in this take.');
     say('Reading held notes and turns', 0.4);
     const cents = medianSmooth(toCents(hz, q.sa));
-    const notes = readHeld(heldNotes(times, cents), q.raga.positions);
+    const notes = readHeld(holdNotes(times, cents), q.raga.positions);   // held and sustained notes (a swara held with vibrato)
     const held = notes.filter(n => n.flag === 'foreign').map(n => ({ start: n.start, end: n.end, source: 'rule', kind: 'held', what: n.name, score: n.end - n.start, cents: n.cents }));
     const grid = gridContour(times, hz, q.sa), shift = octaveShift(grid.cents);
     const c = shift ? grid.cents.map(v => v + 1200 * shift) : grid.cents;
