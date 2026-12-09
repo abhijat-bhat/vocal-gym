@@ -455,7 +455,7 @@ try {
     await go('#/voice'); await until('document.getElementById("vc-start")', 'the consent', 10000);
     await js('document.getElementById("vc-start").click();');
     await until('/Tick the box/.test(document.getElementById("vc-err").textContent)', 'consent is asked for');
-    await js('const ac = new AudioContext(); await ac.resume(); const dest = ac.createMediaStreamDestination(), o = ac.createOscillator(), g = ac.createGain(); g.gain.value = 0.25; o.type = "sawtooth"; o.frequency.value = 220; o.connect(g).connect(dest); o.start(); navigator.mediaDevices.getUserMedia = async () => dest.stream; document.getElementById("vc-agree").checked = true; document.getElementById("vc-start").click();');
+    await js('const ac = new AudioContext(); await ac.resume(); const dest = ac.createMediaStreamDestination(), o = ac.createOscillator(), g = ac.createGain(); g.gain.value = 0.25; o.type = "sawtooth"; o.frequency.value = 220; o.connect(g).connect(dest); o.start(); navigator.mediaDevices.getUserMedia = async () => { const d = ac.createMediaStreamDestination(); g.connect(d); return d.stream; }; document.getElementById("vc-agree").checked = true; document.getElementById("vc-start").click();');
     await until('document.getElementById("vc-title")', 'the first step', 10000);
     await until('document.getElementById("vc-form")', 'the short form', 70000);
     await js('document.querySelector("[data-q=tired][data-v=\'1\']").click(); document.getElementById("vc-pain").checked = true; document.getElementById("vc-form").requestSubmit();');
@@ -466,12 +466,22 @@ try {
     await js('localStorage.setItem("vg-sing-raga", "mela65");');
     await go('#/sing'); await until('document.getElementById("s-canvas") && document.getElementById("s-go")', 'the page', 10000);
     // Sa is the player's C (261.63 Hz) unless changed; the voice holds Sa for 0.8 s, then M1 (5 semitones up)
-    await js('const sa = [261.63,277.18,293.66,311.13,329.63,349.23,369.99,392,415.3,440,466.16,493.88][JSON.parse(localStorage.getItem("vg-sound") || "{}").sa || 0]; const ac = new AudioContext(); await ac.resume(); const dest = ac.createMediaStreamDestination(), o = ac.createOscillator(), g = ac.createGain(); g.gain.value = 0.25; o.type = "sawtooth"; o.frequency.setValueAtTime(sa, ac.currentTime); o.frequency.setValueAtTime(sa * Math.pow(2, 5 / 12), ac.currentTime + 0.8); o.connect(g).connect(dest); o.start(); navigator.mediaDevices.getUserMedia = async () => dest.stream; document.getElementById("s-drone").checked = false; document.getElementById("s-go").click();');
+    await js('const sa = [261.63,277.18,293.66,311.13,329.63,349.23,369.99,392,415.3,440,466.16,493.88][JSON.parse(localStorage.getItem("vg-sound") || "{}").sa || 0]; const ac = new AudioContext(); await ac.resume(); let calls = 0; navigator.mediaDevices.getUserMedia = async () => { const d = ac.createMediaStreamDestination(), o = ac.createOscillator(), g = ac.createGain(); g.gain.value = 0.25; o.type = "sawtooth"; if (calls++ === 0) { o.frequency.setValueAtTime(sa, ac.currentTime); o.frequency.setValueAtTime(sa * Math.pow(2, 5 / 12), ac.currentTime + 0.8); } else o.frequency.value = sa * Math.pow(2, 5 / 12); o.connect(g).connect(d); o.start(); return d.stream; }; document.getElementById("s-drone").checked = false; document.getElementById("s-go").click();');
     await until('/Listening/.test(document.getElementById("s-cap").textContent)', 'listening');
     await until('/M1, held/.test(document.getElementById("s-held").textContent)', 'the held M1 marked', 10000);
     await until('/concert singers/.test(document.getElementById("s-inton").textContent) && /middle half|than most/.test(document.getElementById("s-inton").textContent)', 'the held Sa set against where concert singers hold it', 10000);
-    await js('document.getElementById("s-go").click();');
+    await js('await new Promise(r => setTimeout(r, 3500)); document.getElementById("s-go").click();');
     await until('/Stopped/.test(document.getElementById("s-cap").textContent)', 'stopped');
+    // v0.12: the whole take is read back: its fit to the raga, the held M1 as a moment to hear again, the swaras' shares
+    await until('/% of your singing sits on .*kalyani/i.test(document.getElementById("s-rv-sum").textContent)', 'the take reviewed', 30000);
+    await until('/M1/.test(document.getElementById("s-rv-flags").textContent) && document.querySelector("#s-rv-flags [data-i]") && document.querySelectorAll("#s-rv-swaras .sing-bar-row.off").length >= 1', 'the held M1 listed, and marked outside the raga', 10000);
+    await js('document.querySelector("#s-rv-flags [data-i]").click();');
+    await until('document.querySelector("#s-rv-flags li[aria-current]")', 'a moment chosen to hear again');
+    await until('!document.getElementById("s-rv-act").hidden && document.querySelectorAll("#s-rv-inton .sing-int-row").length >= 1', 'practice at the moment offered, and the held swaras set against concert singers');
+    await js('document.getElementById("s-rv-hear").click();');
+    await until('/what you sang, M1/.test(document.getElementById("s-rv-out").textContent)', 'the difference played: what was sung, then the raga’s swaras');
+    await js('document.getElementById("s-rv-again").click();');
+    await until('/M1 held again/.test(document.getElementById("s-rv-out").textContent) && !document.getElementById("s-rv-rfig").hidden', 'a retake heard and read with the same rule (the test voice holds M1 again)', 20000).catch(async e => { console.log('retake said: ' + await js('return document.getElementById("s-rv-out").textContent')); throw e; });
   });
   await step('phrase review: hear a phrase, give a verdict, and a suggestion is read as the file reads it', async () => {
     await go('#/review/begada'); await until('document.querySelector(".rv-ph")', 'the phrases', 15000);

@@ -1377,8 +1377,10 @@ var VGEngine = (() => {
     SARALI_1: () => SARALI_1,
     SEMI: () => SEMI,
     SOLLU: () => SOLLU,
+    SUSTAIN_DEFAULTS: () => SUSTAIN_DEFAULTS,
     TEER: () => TEER,
     TICKS: () => TICKS,
+    TURN_DEFAULTS: () => TURN_DEFAULTS,
     UNITS_PER_BEAT: () => UNITS_PER_BEAT,
     VERSION: () => VERSION,
     alankara: () => alankara,
@@ -1395,6 +1397,7 @@ var VGEngine = (() => {
     chakradarSolutions: () => chakradarSolutions,
     cleanCell: () => cleanCell,
     cleanLine: () => cleanLine,
+    contourTime: () => contourTime,
     customTala: () => customTala,
     cycleGap: () => cycleGap,
     defineRaga: () => defineRaga,
@@ -1402,6 +1405,7 @@ var VGEngine = (() => {
     dotRows: () => dotRows,
     eduppuNeighbours: () => eduppuNeighbours,
     enumerateMotifs: () => enumerateMotifs,
+    fitShare: () => fitShare,
     fmtTicks: () => fmtTicks,
     gamakaExpression: () => expression,
     generateMotif: () => generateMotif,
@@ -1410,6 +1414,7 @@ var VGEngine = (() => {
     gridContour: () => gridContour,
     hamming: () => hamming,
     heldNotes: () => heldNotes,
+    holdNotes: () => holdNotes,
     idiomatic: () => idiomatic,
     jathi: () => jathi,
     jathiToScript: () => jathiToScript,
@@ -1429,7 +1434,9 @@ var VGEngine = (() => {
     lineText: () => lineText,
     lineTokens: () => lineTokens,
     lineUnits: () => lineUnits,
+    loadModel: () => loadModel,
     makeProjector: () => makeProjector,
+    matchRagas: () => matchRagas,
     measureStep: () => measureStep,
     medianSmooth: () => medianSmooth,
     melaFromSwaras: () => melaFromSwaras,
@@ -1437,6 +1444,7 @@ var VGEngine = (() => {
     melaName: () => melaName,
     melakarta: () => melakarta,
     melakartaInfo: () => melakartaInfo,
+    mergeFlags: () => mergeFlags,
     mod12: () => mod12,
     modelInput: () => modelInput,
     moraSolutions: () => moraSolutions,
@@ -1480,6 +1488,7 @@ var VGEngine = (() => {
     rhythmTemplate: () => rhythmTemplate,
     rng: () => rng,
     rowFits: () => rowFits,
+    runModel: () => runModel,
     sameLine: () => sameLine,
     sampleMotif: () => sampleMotif,
     setProfiles: () => setProfiles,
@@ -1488,6 +1497,8 @@ var VGEngine = (() => {
     summariseProbe: () => summariseProbe,
     sustainLayout: () => sustainLayout,
     sustainText: () => sustainText,
+    sustainedNotes: () => sustainedNotes,
+    swaraTime: () => swaraTime,
     syllableOf: () => syllableOf,
     tala: () => tala,
     talaOf: () => talaOf,
@@ -1496,6 +1507,8 @@ var VGEngine = (() => {
     tokenizeLine: () => tokenizeLine,
     trackPitch: () => trackPitch,
     trikaala: () => trikaala,
+    turnFlags: () => turnFlags,
+    turningPoints: () => turningPoints,
     unitsPerBeat: () => unitsPerBeat,
     voiceFrames: () => voiceFrames,
     windowStarts: () => windowStarts,
@@ -7867,7 +7880,7 @@ var VGEngine = (() => {
 
   // src/engine/pitch-track.js
   var PITCH_DEFAULTS = Object.freeze({ hop: 0.01, win: 0.05, fmin: 65, fmax: 1100, threshold: 0.12, targetRate: 24e3 });
-  var HELD_DEFAULTS = Object.freeze({ tol: 30, minDur: 0.08, minHold: 0.15, margin: 35, smooth: 5 });
+  var HELD_DEFAULTS = Object.freeze({ tol: 30, minDur: 0.08, minHold: 0.15, margin: 35, sustainMargin: 50, smooth: 5 });
   var POSITION_NAMES = Object.freeze(["S", "R1", "R2", "G2", "G3", "M1", "M2", "P", "D1", "D2", "N2", "N3"]);
   function factorFor(rate, target) {
     return Math.max(1, Math.round(rate / target));
@@ -8005,6 +8018,56 @@ var VGEngine = (() => {
     }
     return notes;
   }
+  var SUSTAIN_DEFAULTS = Object.freeze({ avg: 0.2, minVoiced: 0.7, tol: 25, minDur: 0.4, spread: 70, skew: 15 });
+  function sustainedNotes(times, cents2, opts) {
+    const o = { ...SUSTAIN_DEFAULTS, ...opts || {} }, n = cents2.length;
+    if (n < 3) return [];
+    const hop = (times[n - 1] - times[0]) / (n - 1) || 0.01, h = Math.max(1, Math.round(o.avg / hop / 2));
+    const sum3 = new Float64Array(n + 1), cnt = new Float64Array(n + 1);
+    for (let i = 0; i < n; i++) {
+      const v = !Number.isNaN(cents2[i]);
+      sum3[i + 1] = sum3[i] + (v ? cents2[i] : 0);
+      cnt[i + 1] = cnt[i] + (v ? 1 : 0);
+    }
+    const avg = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      const a = Math.max(0, i - h), b = Math.min(n, i + h + 1), k = cnt[b] - cnt[a];
+      avg[i] = k > 0 && k >= o.minVoiced * (b - a) ? (sum3[b] - sum3[a]) / k : NaN;
+    }
+    const out = [], first = (t) => {
+      let lo = 0, hi = n;
+      while (lo < hi) {
+        const m = lo + hi >> 1;
+        if (times[m] < t) lo = m + 1;
+        else hi = m;
+      }
+      return lo;
+    };
+    for (const seg of heldNotes(times, avg, { tol: o.tol, minDur: o.minDur })) {
+      const v = [];
+      for (let i = first(seg.start); i < n && times[i] <= seg.end; i++) if (!Number.isNaN(cents2[i])) v.push(cents2[i]);
+      if (v.length < 3) continue;
+      const mean = v.reduce((x, y) => x + y, 0) / v.length;
+      const dev = v.map((c) => Math.abs(c - mean)).sort((x, y) => x - y), sorted = v.slice().sort((x, y) => x - y);
+      const p90 = dev[Math.min(dev.length - 1, Math.floor(0.9 * dev.length))], median2 = sorted[sorted.length >> 1];
+      if (p90 <= o.spread && Math.abs(median2 - mean) <= o.skew) out.push({ start: seg.start, end: seg.end, cents: mean, sustained: true });
+    }
+    return out;
+  }
+  function holdNotes(times, cents2, opts) {
+    const o = { ...HELD_DEFAULTS, ...opts || {} }, held = heldNotes(times, cents2, o);
+    const sus = sustainedNotes(times, cents2, o.sustain).map((s) => ({ ...s }));
+    const rest = [];
+    for (const nt of held) {
+      const k = Math.round(nt.cents / 100), near = (c, m) => Math.abs(c - 100 * Math.round(c / 100)) <= m;
+      const s = sus.find((x) => nt.start < x.end && nt.end > x.start && Math.round(x.cents / 100) === k && near(x.cents, o.sustainMargin) === near(nt.cents, o.margin));
+      if (s) {
+        s.start = Math.min(s.start, nt.start);
+        s.end = Math.max(s.end, nt.end);
+      } else rest.push(nt);
+    }
+    return rest.concat(sus).sort((a, b) => a.start - b.start);
+  }
   function positionOf(cents2) {
     const k = Math.round(cents2 / 100), pc = (k % 12 + 12) % 12;
     return { octave: Math.floor(k / 12), pc, dev: cents2 - 100 * k, name: POSITION_NAMES[pc] };
@@ -8013,7 +8076,7 @@ var VGEngine = (() => {
     const o = { ...HELD_DEFAULTS, ...opts || {} }, allowed = new Set([...positions].map((p) => (p % 12 + 12) % 12));
     return notes.map((nt) => {
       const p = positionOf(nt.cents), long = nt.end - nt.start >= o.minHold, inRaga = allowed.has(p.pc);
-      const flag = !long || inRaga ? null : Math.abs(p.dev) <= o.margin ? "foreign" : "between";
+      const flag = !long || inRaga ? null : Math.abs(p.dev) <= (nt.sustained ? o.sustainMargin : o.margin) ? "foreign" : "between";
       return { ...nt, ...p, inRaga, flag };
     });
   }
@@ -8116,6 +8179,187 @@ var VGEngine = (() => {
       } else events.push({ start: s, end: e, source: "model", ...ev });
     });
     return { events, windows: starts.length, flagged, scores };
+  }
+  var TURN_DEFAULTS = Object.freeze({ dwell: 0.1, margin: 25, prominence: 40, tol: 20, reach: 0.3, minHold: 0.15, ragas: Object.freeze(["mela15"]) });
+  function turningPoints(c, opts) {
+    const o = { ...TURN_DEFAULTS, grid: MODEL_INPUT.grid, ...opts || {} }, n = c.length, R = Math.round(o.reach / o.grid), out = [];
+    const v = (i2) => !Number.isNaN(c[i2]);
+    let i = 1;
+    while (i < n - 1) {
+      if (!(v(i - 1) && v(i) && v(i + 1))) {
+        i++;
+        continue;
+      }
+      let j = i;
+      while (j + 1 < n && v(j + 1) && c[j + 1] === c[i]) j++;
+      if (j + 1 >= n || !v(j + 1)) {
+        i = j + 1;
+        continue;
+      }
+      const hi = c[i - 1] < c[i] && c[j + 1] < c[i], lo = c[i - 1] > c[i] && c[j + 1] > c[i];
+      if (hi || lo) {
+        const sign = hi ? 1 : -1;
+        const reachOut = (from, to) => {
+          let best = -Infinity, any = false;
+          for (let k = Math.max(0, from); k < Math.min(n, to); k++) if (v(k)) {
+            any = true;
+            best = Math.max(best, sign * (c[i] - c[k]));
+          }
+          return any && best >= o.prominence;
+        };
+        if (reachOut(i - R, i) && reachOut(j + 1, j + 1 + R)) {
+          let a = i, b = j;
+          while (a > 0 && v(a - 1) && Math.abs(c[a - 1] - c[i]) <= o.tol) a--;
+          while (b + 1 < n && v(b + 1) && Math.abs(c[b + 1] - c[i]) <= o.tol) b++;
+          let s = 0;
+          for (let k = a; k <= b; k++) s += c[k];
+          out.push([a, b, s / (b - a + 1)]);
+        }
+      }
+      i = j + 1;
+    }
+    return out;
+  }
+  function turnFlags(c, positions, opts) {
+    const o = { ...TURN_DEFAULTS, grid: MODEL_INPUT.grid, ...opts || {} }, allowed = new Set([...positions].map((p) => (p % 12 + 12) % 12)), out = [];
+    for (const [a, b, m] of turningPoints(c, o)) {
+      const d = (b - a + 1) * o.grid, k = Math.round(m / 100), pc = (k % 12 + 12) % 12, dev = m - 100 * k;
+      if (o.dwell <= d && d < o.minHold && !allowed.has(pc) && Math.abs(dev) <= o.margin) {
+        out.push({ start: a * o.grid, end: b * o.grid + o.grid, source: "turn", kind: "turn", what: NAMES[pc], score: d });
+      }
+    }
+    return out;
+  }
+  var NAMES = ["S", "R1", "R2", "G2", "G3", "M1", "M2", "P", "D1", "D2", "N2", "N3"];
+  function mergeFlags(events) {
+    const out = [];
+    for (const e of [...events].sort((a, b) => a.start - b.start || b.score - a.score)) {
+      const last = out[out.length - 1];
+      if (last && last.source === e.source && e.start < last.end) {
+        last.end = Math.max(last.end, e.end);
+        if (e.score > last.score) Object.assign(last, { what: e.what, kind: e.kind, score: e.score });
+      } else out.push({ ...e });
+    }
+    return out;
+  }
+  function f32(b64) {
+    const bin = atob(b64), u = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    return new Float32Array(u.buffer);
+  }
+  function loadModel(json) {
+    if (!json || json.format !== "vocal-gym-tcn-1") throw new Error("loadModel: not a vocal-gym-tcn-1 model");
+    return {
+      ragas: json.ragas,
+      mistakeClasses: json.mistakeClasses,
+      thresholds: json.thresholds,
+      input: json.input,
+      note: json.note,
+      layers: json.layers.map((L) => ({ cin: L.cin, cout: L.cout, k: L.k, dilation: L.dilation, w: f32(L.w), b: f32(L.b) })),
+      out: { cin: json.out.cin, cout: json.out.cout, w: f32(json.out.w), b: f32(json.out.b) },
+      nClasses: json.out.cout
+    };
+  }
+  function runModel(model, batch, frames = MODEL_INPUT.frames) {
+    const T = frames, c0 = model.layers[0].cin, n = Math.floor(batch.length / (c0 * T));
+    const maxC = Math.max(c0, ...model.layers.map((L) => L.cout));
+    let bufA = new Float32Array(maxC * T), bufB = new Float32Array(maxC * T);
+    const rows = [];
+    for (let w = 0; w < n; w++) {
+      let h = batch.subarray(w * c0 * T, (w + 1) * c0 * T), cin = c0;
+      for (const L of model.layers) {
+        const y = h === bufA ? bufB : bufA, K = L.k, d = L.dilation, half = K >> 1;
+        for (let o = 0; o < L.cout; o++) {
+          const yo = o * T;
+          y.fill(L.b[o], yo, yo + T);
+          for (let i = 0; i < cin; i++) {
+            const hi = i * T, wo = (o * cin + i) * K;
+            for (let k = 0; k < K; k++) {
+              const wv = L.w[wo + k], off = (k - half) * d, t0 = Math.max(0, -off), t1 = Math.min(T, T - off);
+              for (let t = t0; t < t1; t++) y[yo + t] += wv * h[hi + t + off];
+            }
+          }
+          for (let t = yo; t < yo + T; t++) if (y[t] < 0) y[t] = 0;
+        }
+        h = y;
+        cin = L.cout;
+      }
+      const m = new Float64Array(cin);
+      for (let i = 0; i < cin; i++) {
+        let s = 0;
+        for (let t = 0; t < T; t++) s += h[i * T + t];
+        m[i] = s / T;
+      }
+      const z = new Float64Array(model.out.cout);
+      let top = -Infinity;
+      for (let o = 0; o < z.length; o++) {
+        let s = model.out.b[o];
+        for (let i = 0; i < cin; i++) s += model.out.w[o * cin + i] * m[i];
+        z[o] = s;
+        if (s > top) top = s;
+      }
+      let sum3 = 0;
+      for (let o = 0; o < z.length; o++) sum3 += Math.exp(z[o] - top);
+      const lse = top + Math.log(sum3);
+      for (let o = 0; o < z.length; o++) z[o] -= lse;
+      rows.push(z);
+    }
+    return rows;
+  }
+  function swaraTime(notes, margin = 35) {
+    const time = new Float64Array(12);
+    for (const nt of notes) {
+      const k = Math.round(nt.cents / 100), dev = nt.cents - 100 * k;
+      if (Math.abs(dev) <= margin) time[(k % 12 + 12) % 12] += nt.end - nt.start;
+    }
+    return time;
+  }
+  function contourTime(cents2, margin = 35, grid = MODEL_INPUT.grid) {
+    const time = new Float64Array(12);
+    for (const v of cents2) {
+      if (Number.isNaN(v)) continue;
+      const k = Math.round(v / 100);
+      if (Math.abs(v - 100 * k) <= margin) time[(k % 12 + 12) % 12] += grid;
+    }
+    return time;
+  }
+  function fitShare(time, positions) {
+    const allowed = new Set([...positions].map((p) => (p % 12 + 12) % 12));
+    let on = 0, all = 0;
+    time.forEach((s, p) => {
+      all += s;
+      if (allowed.has(p)) on += s;
+    });
+    return all > 0 ? on / all : 0;
+  }
+  function matchRagas(notes, ragas, opts) {
+    const o = { minShare: 0.03, minSeconds: 2, top: 3, margin: 35, tie: 0.03, ...opts || {} };
+    const time = notes.length === 12 && typeof notes[0] === "number" ? Float64Array.from(notes) : swaraTime(notes, o.margin);
+    const total = time.reduce((a, b) => a + b, 0);
+    const used = [...time.keys()].filter((p) => total > 0 && time[p] / total >= o.minShare);
+    if (total < o.minSeconds) return { time, total, used, matches: [], tied: false };
+    const groups = /* @__PURE__ */ new Map();
+    for (const r of ragas) {
+      const P = [...new Set(r.positions.map((p) => (p % 12 + 12) % 12))].sort((a, b) => a - b), key = P.join(",");
+      if (!groups.has(key)) {
+        let inside2 = 0;
+        for (const p of P) inside2 += time[p];
+        inside2 /= total;
+        const covered = P.filter((p) => time[p] / total >= o.minShare).length / P.length;
+        groups.set(key, {
+          positions: P,
+          ids: [],
+          score: inside2 * covered,
+          inside: inside2,
+          covered,
+          missing: P.filter((p) => time[p] / total < o.minShare),
+          extra: used.filter((p) => !P.includes(p))
+        });
+      }
+      groups.get(key).ids.push(r.id);
+    }
+    const matches2 = [...groups.values()].sort((a, b) => b.score - a.score || b.positions.length - a.positions.length).slice(0, o.top);
+    return { time, total, used, matches: matches2, tied: matches2.length > 1 && matches2[0].score - matches2[1].score < o.tie };
   }
 
   // src/engine/gamaka/constants.js

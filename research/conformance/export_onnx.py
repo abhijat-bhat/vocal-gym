@@ -69,6 +69,8 @@ def main():
                          "mela15=out/combine40_swara.json)")
     ap.add_argument("--out", default="out/onnx")
     ap.add_argument("--fixture", default="")
+    ap.add_argument("--js", default="", help="also write the weights for the engine's runModel (batch norm folded into "
+                    "each convolution), with raga-coach.json's reading, to this JSON file (the app's: ../../app/models/raga-coach.json)")
     a = ap.parse_args()
     torch.manual_seed(7)
     scorer, meta = load_scorer(a.model)
@@ -114,8 +116,52 @@ def main():
           f"difference {diff:.2e}, top class agrees on {agree:.0%}")
     if diff > 1e-3 or agree < 1:
         raise SystemExit("the export does not match PyTorch")
+    if a.js:
+        write_js(a.js, scorer.model, info, net, x)
     if a.fixture:
         write_fixture(a.fixture, d, rag, net, info)
+
+
+def write_js(path, tcn, info, net, x):
+    """The TCN for src/engine/conformance-model.js runModel: each convolution with its batch norm folded in
+    (w * gamma / sqrt(var + eps), (b - mean) * gamma / sqrt(var + eps) + beta), then ReLU; the mean over time; the
+    linear layer. Float32, little-endian, base64. Checked here by running the folded layers in numpy."""
+    import base64
+    b64 = lambda a: base64.b64encode(np.ascontiguousarray(a, dtype="<f4").tobytes()).decode("ascii")
+    mods, layers = list(tcn.net), []
+    for i in range(0, len(mods), 3):
+        conv, bn = mods[i], mods[i + 1]
+        s = (bn.weight / torch.sqrt(bn.running_var + bn.eps)).detach()
+        w = (conv.weight.detach() * s[:, None, None]).numpy()
+        b = ((conv.bias.detach() - bn.running_mean) * s + bn.bias.detach()).numpy()
+        layers.append({"cin": int(w.shape[1]), "cout": int(w.shape[0]), "k": int(w.shape[2]), "dilation": int(conv.dilation[0]),
+                       "w": w, "b": b})
+    ow, ob = tcn.out.weight.detach().numpy(), tcn.out.bias.detach().numpy()
+    # the folded network, in numpy, against PyTorch on the same windows
+    h = x[:32].numpy().astype(np.float64)
+    for L in layers:
+        d, k, T = L["dilation"], L["k"], h.shape[2]
+        pad = np.pad(h, ((0, 0), (0, 0), ((k // 2) * d, (k // 2) * d)))
+        y = np.zeros((h.shape[0], L["cout"], T))
+        for j in range(k):
+            y += np.einsum("oi,nit->not", L["w"][:, :, j], pad[:, :, j * d:j * d + T])
+        h = np.maximum(y + L["b"][None, :, None], 0)
+    z = h.mean(2) @ ow.T + ob
+    z = z - z.max(1, keepdims=True); lp = z - np.log(np.exp(z).sum(1, keepdims=True))
+    with torch.inference_mode():
+        ref = net(x[:32]).numpy()
+    diff = float(np.abs(lp - ref).max())
+    if diff > 1e-3:
+        raise SystemExit(f"the folded network differs from PyTorch by {diff}")
+    out = {"format": "vocal-gym-tcn-1", "about": "The raga contrast model (research/conformance/contrast.py, tcn+sub[40]) for "
+           "the engine's runModel; written by export_onnx.py --js. Trained on " + info["trainedOn"] + ".",
+           "input": info["input"], "ragas": info["ragas"], "mistakeClasses": info["mistakeClasses"],
+           "thresholds": info["thresholds"], "note": info["note"],
+           "layers": [{**{k: v for k, v in L.items() if k not in ("w", "b")}, "w": b64(L["w"]), "b": b64(L["b"])} for L in layers],
+           "out": {"cin": int(ow.shape[1]), "cout": int(ow.shape[0]), "w": b64(ow), "b": b64(ob)}}
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    json.dump(out, open(path, "w"), separators=(",", ":"))
+    print(f"{path}: {os.path.getsize(path) / 1024:.0f} KB; folded network within {diff:.1e} of PyTorch")
 
 
 def write_fixture(path, d, rag, net, info):
@@ -145,6 +191,11 @@ def write_fixture(path, d, rag, net, info):
     meta = {"ragas": rag, "mistakeClasses": info["mistakeClasses"]}
     events, n_win, n_hit = E.model_flags(lambda w: lp, meta, th, r, grid, c, {}, None, th["neighbours"])
     first = pos_input(c[None, starts[0]:starts[0] + E.WIN]).numpy()[0]
+    import contour as Cn
+    positions = set(Cn.raga_pcs(Cn.load_profiles()[r]))
+    T = E.TURN
+    turns = E.turning_points(c, T["prominence"], T["tol"], T["reach"])
+    turn_events = E.turn_flags(grid, c, positions, T["dwell"], T["margin"], T["prominence"])
 
     # the grid: tracker frames (10 ms from 25 ms, a 0 for each unvoiced frame) to cents on the 10 ms grid
     # rounded first, so the test reads exactly what this code reads (frames 5 ms off the grid are ties)
@@ -169,6 +220,10 @@ def write_fixture(path, d, rag, net, info):
         "logp": lp.tolist(),
         "windows": n_win, "windowsFlagged": n_hit,
         "events": [{**e, "score": round(e["score"], 6)} for e in events],
+        "positions": sorted(int(p) for p in positions),
+        "turn": {k: v for k, v in T.items() if k != "ragas"},
+        "turningPoints": [[int(a_), int(b_), round(m, 4)] for a_, b_, m in turns],
+        "turnEvents": [{**e, "score": round(e["score"], 6)} for e in turn_events],
     }
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     json.dump(fx, open(path, "w"), separators=(",", ":"))

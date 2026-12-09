@@ -240,7 +240,7 @@ Compute is not the constraint. Pitch extraction is a one-off pass over the audio
 3. **The pitch trackers** (done, 3 December 2026; section 10.4), and **Sing and see** in the app with YIN and the held-note rule.
 4. **Beyond the named neighbour** (done, 3 December 2026; section 10.5): the "any other raga" flag tried and dropped; twenty mistake classes; the leave-one-raga-out test; all 40 ragas; the combined flag. The chosen model on all four folds, then trained on every window and saved with its thresholds, done 4 December 2026; also the stated Sa of the test audio checked, and a pretrained 150-raga classifier tried (section 10.7); and the whole chain run on real audio, with mistakes planted in it and thresholds recalibrated (section 10.8).
 5. **First batch of your recordings: Mayamalavagowla and Mohanam** (chosen 3 December 2026: Mayamalavagowla is where learners start and the only one of the four with no trustworthy test audio elsewhere, Saraga having none; Mohanam's varjya mistakes are the easiest to hear and label): the pitch trackers on your voice; the rules and the contrast model on your correct singing (false alarms) and your deliberate mistakes (detection).
-6. **Into the app** (the contrast model as ONNX), and a teacher's review of a sample of flags, which also gives a tolerance profile per teacher [P7]. The export and the engine's reading of the model are done (4 December 2026; section 10.10); running it in the app waits for milestone 5.
+6. **Into the app** (the contrast model as ONNX), and a teacher's review of a sample of flags, which also gives a tolerance profile per teacher [P7]. The export and the engine's reading of the model are done (4 December 2026; section 10.10). On 9 December 2026 the team decided, for the Phase 2 demonstration, to put the model in the app as an experimental phrase check after one recording session, without the second session or the mistake labels of milestone 5 (section 10.11). The teacher's review is not started.
 
 ---
 
@@ -593,6 +593,95 @@ The model is not run by the app. It waits for the singer's takes: calibration an
 
 ---
 
+### 10.11 One singer's session, and the model in the app
+
+**The session.** On 9 December 2026 the singer recorded Mayamalavagowla to the protocol of section 8, on a phone voice recorder with the drone in earphones: the scale (5.0 minutes), an alapana (12.1 minutes), two compositions (Meru Samana, 1.5 minutes; Tulasi Dala, 1.3 minutes) and a take with deliberate mistakes. The drone app was set to C, but every take measured C# (138.9–142.5 Hz by `ingest_recordings.py`), so C# was used with each take's measured Sa. Tulasi Dala's Sa is marked suspect. The files were converted from m4a. They are not shared and not in git.
+
+**The correct takes, scored** (`evaluate_singer.py`, all four; RMVPE, with YIN in brackets; 15.8 (12.6) voiced minutes):
+
+| | False flags a minute |
+| --- | --- |
+| Held-note rule | 0.76 (0.87); 0.34 without the suspect Tulasi Dala take |
+| Turning-point rule | 0.38 (0.48) |
+| Model, at CompMusic's thresholds | 3.99 (4.29), mostly drift towards Kamavardhini |
+
+The held-note rule carries over to this singer about as it did to the clips of section 10.8. The model, as before, over-flags another voice.
+
+**Calibration.** Mayamalavagowla's thresholds were set on the YIN contours of these four takes (`--calibrate`, 2% of their windows): neighbour 3.99, mistake 4.33, with Kamavardhini (mela51) as the flag neighbour (`out/calib_day1_yin.json`). The rate on those same takes, 1.9% of 833 windows, is in sample: it shows only that the thresholds were applied as set. **The second session and the mistake labels were left out by the team's decision** (9 December 2026, for the demonstration), so there is no held-out measure of the calibrated model's false flags or of what it catches on this singer.
+
+**The model in the app.** `export_onnx.py --js` folds each batch-norm into its convolution (the folded network within 7.9e-6 of PyTorch in numpy) and writes the weights, thresholds and classes as JSON (`app/models/raga-coach.json`, 461 KB). `runModel` in `src/engine/conformance-model.js` runs it in plain JavaScript, within 1e-3 of PyTorch's log-probabilities on the fixture and giving the same flags, at about 45 ms a window. The turning-point rule (`turningPoints`, `turnFlags`) is ported too, and its output on the fixture equals the research code's. Sing and see reviews each take, or a recording opened from the device, in a worker: held notes, turns (Mayamalavagowla only), the phrase check (labelled experimental, and off by default since the catch rate of section 10.12), the share of the singing on the raga's swaras (frames within 35 cents of a position), and the ragas whose swaras fit best (`matchRagas`; Mayamalavagowla and the ragas that share its swaras cannot be told apart by swaras alone, and the page says so).
+
+**In the app, on this session** (headless Chrome, YIN):
+- the Meru Samana take: 96% on the raga's swaras and no flags (it was among the calibration takes, so this is not independent);
+- the mistakes take (10.3 minutes, not used for calibration): 95% on the raga's swaras; 11 held notes outside the raga (M2, D2, N2, G2), 1 M2 touched in passing, 11 phrases flagged (Kamavardhini, G2, M2), the phrase flags often at the same moments as the rules'. Read in about 64 s on a laptop. Without labels, how many of these are the planted mistakes is not measured.
+
+**Turns are counted once.** The research `turning_points` can report one turn once for each extreme it passes, so the turn false-flag rates of section 10.9 and above overcount somewhat. The app merges overlapping flags of the same kind (`mergeFlags`); the research rates were not recomputed.
+
+**What is still owed:** a second session to measure the calibrated model on takes it never saw, the mistake labels to measure what it catches, and fine-tuning on the singer's takes (milestone 5).
+
+### 10.12 A catch rate on the singer's voice: planted mistakes
+
+The session of section 10.11 has no mistake labels, so wrong swaras were planted in the singer's correct takes (`plant_mistakes.py`) and scored with `catch_rate.py` (9 December 2026). Planting errors tests the pipeline, not the coach on a learner's real mistakes: an artificial error is not a real one, and studies that plant errors check them against real ones [P22][P31]. These numbers are for one singer, one session and synthetic mistakes.
+
+**Protocol.**
+- *Planting.* In each correct take (Tulasi Dala skipped, its Sa suspect), stretches of 0.3 to 1.5 s that stay on one swara were moved a semitone to a position Mayamalavagowla does not use (R2, G2, M2, D2, N2), at least 8 s apart, so no 3 s window holds two. A planted stretch was kept only if the pitch, tracked again, moved by the semitone within 35 cents. None failed.
+- *Two shifters.* The phase vocoder (librosa) moves the formants with the pitch. WORLD [P32] keeps the spectral envelope, so it keeps them. If the catch rate came from the shifter's sound rather than from the pitch, the two would disagree.
+- *Sham control.* A quarter of the chosen stretches went through the same processing with no shift. Their flags are compared with flags on the same stretches of the untouched take.
+- *Out-of-sample thresholds.* For a planted take, the model's thresholds are set only on the correct takes other than the one it came from (leave one take out), at five rates (0.5–10% of correct windows). The app's in-sample thresholds and CompMusic's are scored beside them.
+- *Matching.* A mistake is caught when a flag overlaps it within 0.5 s, the collar of event-based metrics [P33]. A model flag covers a 3 s window, so its match is looser in time than the rules'.
+- *Intervals.* Wilson 95% intervals [P34]. They treat mistakes as independent. Mistakes in one take share a voice and a recording, so the true uncertainty is wider; the per-take rates show it.
+- *Replication.* Three seeds with the phase vocoder and two with WORLD. Seeds often choose the same stretches, so each run is reported alone, as a replication, never pooled.
+
+**Results with YIN, the app's tracker** (51–52 planted mistakes a run, 39–43 of them containing a held note; ranges over the five runs):
+
+| Model thresholds | Caught by the rules | By the model | By either | Model false flags a minute on the correct takes |
+| --- | --- | --- | --- | --- |
+| Out of sample, 0.5% | 53–67% | 0–4% | 53–67% | 0.36 |
+| Out of sample, 2% (the app's rate) | 53–67% | 12–20% | 55–67% | 0.65 |
+| Out of sample, 5% | 53–67% | 25–37% | 61–73% | 1.67 |
+| Out of sample, 10% | 53–67% | 35–49% | 67–77% | 3.11 |
+| The app's (in sample) | 53–67% | 20–27% | 55–67% | 1.59 |
+| CompMusic's | 53–67% | 41–47% | 69–75% | 4.20 |
+
+- **Rules.** The held-note and turning-point rules catch 53–67% of the planted mistakes (67%, 34 of 51, Wilson 53–78%, in the first run). That is 69–81% of mistakes that contain a held note, and 0–33% of those sung only in movement (8–12 a run, too few to say more).
+- **Naming.** At the app's rate, when a mistake is caught, the swara named is the one planted in all but at most one case a run.
+- **By take.** Catches vary: 78% in the alapana (40 mistakes), 25% in the scale (8), 33% in Meru Samana (3).
+- **The model adds little.** At the app's rate it adds 0–2 points to the rules. At 10% it adds 4–14 points, for 3.1 extra false flags a minute. Its thresholds as set for the app, read on the full takes, flag the correct takes 1.6 times a minute and add 0–2 points.
+- **Shifter.** WORLD and the phase vocoder agree within the spread between seeds (rules 65–67% with WORLD, 53–67% with the phase vocoder). The catches are not an artefact of the shifter's sound.
+- **Sham control.** In every run and at every setting, the sham stretches were flagged at the same rate as the same stretches untouched, to within one stretch (none of 14–17 at 2%, out of sample). The processing itself does not raise flags.
+- **False flags on the four correct takes** (13.8 voiced minutes): the held-note rule 0.80 a minute and the turning-point rule 0.58. Without the suspect Tulasi Dala take (13.0 minutes): 0.31 and 0.46, and the model at 2% 0.31.
+- **RMVPE** gives the same picture: rules 57–71%, the model adding 0–4 points at 2%.
+
+**What this shows.** On this singer's voice, the held-note rule catches about three wrong swaras in four when the wrong swara is held, at well under one false flag a minute. The turning-point rule and the model add little for wrong swaras sung in movement. At the app's rate the model barely adds to the rules: whatever it would catch, the rules have mostly caught already. Raising its rate buys some catches at several false flags a minute.
+
+**Caveats.**
+- The stretches were chosen where the singing stays on one swara, so four in five contain a held note. This favours the held-note rule; real mistakes in movement are likely harder than these.
+- The out-of-sample thresholds come from 6–10 minutes of other singing from the same session.
+- A real wrong swara is not a shifted right one: a learner's real mistakes, labelled, remain the test (milestone 5).
+
+### 10.13 A sustained wrong swara, with vibrato: sustained notes
+
+The held-note rule reads constant-pitch notes: the pitch within 30 cents of its running mean for at least 80 ms. A voice that holds a swara with a vibrato wider than about ±30 cents breaks into pieces too short to judge. A stress test, a synthetic voice holding each of the 11 positions above Sa for 0.5, 1 and 2 s, low and high voices and three octaves, read through the app's whole-take and live paths, showed it (9 December 2026, `tmp`-only harness; 34 holds a condition):
+
+| Sustained wrong swara | Held notes alone | Held and sustained notes |
+| --- | --- | --- |
+| Steady, 20–30 cents off, drifting, gliding in, with breaths, 10 dB noise | 100% | 100% |
+| Vibrato ±25 cents | 100% | 100% |
+| Vibrato ±45 or ±70 cents, also with noise, drift or breaths | **0%** | 100% |
+| A kampita ±100 or ±150 cents, even or lopsided (not a wrong swara) | 0% | 0% |
+| A repeated sweep (not a wrong swara) | 0% | 0% |
+
+**Sustained notes** (`sustainedNotes` in `src/engine/pitch-track.js`, `contour.sustained_segments`, equal on a shared fixture). The contour is averaged over 0.2 s, which cancels a 4.5–7 Hz vibrato to within a few cents and bridges dropouts where 70% of the window is voiced. Its constant-pitch runs (25 cents) of 0.4 s or more, a note of about 0.6 s, are kept when the voice itself stays within 70 cents of their middle for 90% of frames and swings evenly about it (mean and median within 15 cents). The spread separates vibrato from a kampita: at 80 cents, a ±100-cent kampita was read as a note 35–53% of the time (the tracker's 50 ms window and the smoothing shave about a fifth off its swing); at 70, never, while ±70-cent vibrato is still always found. A swing of ±100 cents cannot be told from a kampita by its pitch, and is not read. `holdNotes` joins held and sustained notes: a held note on the same position that the rule reads alike is absorbed into the sustained note, and every other is kept, so merging never takes a flag away. A sustained note is read against 50 cents rather than 35, which is its nearest position.
+
+**On concert singing** (`sustain_check.py`, 480 CompMusic recordings, tani left out, the rule at 0.15 s):
+- False flags on each raga's own recordings: Mayamalavagowla 0.095 → 0.104 a minute, Mohanam 0.283 → 0.294, Kharaharapriya 0.324 → 0.324, Kalyani 0.213 → 0.240: 11 more flags in 806 minutes. With a 0.25 s run instead of 0.4 s there were 48 more, nearly all from sustains under half a second (17 on Kalyani's R1), so the longer run was kept.
+- On other ragas' recordings, none of the 186,000 flags of held notes alone is lost, and the time flagged rises 14–16% (whole sustains are covered).
+- The 50-cent margin for sustained notes adds 23 flags in the same 806 minutes (none in Mayamalavagowla), one in about 35 minutes, and about 6,000 on other ragas' recordings (12–21% more).
+
+**On the singer's voice** (`plant_mistakes.py --min-len 0.8 --max-len 2.5`, whole held notes of the correct takes moved a semitone, phase vocoder and WORLD, a fifth of them sham): 21 sustained wrong swaras of 0.8–2.5 s. Held notes alone catch 19 (90%); the two missed were held 1.4–1.6 s, 36–37 cents from the wrong swara, where the singer's own swara had been sharp. With sustained notes and their margin, 21 of 21 (Wilson 85–100%), each named, with both trackers and both shifters. The rule's false flags on the correct takes are unchanged (0.87 a minute with YIN), and no sham stretch is flagged. This voice holds steadily, so its catches come from the margin, not the vibrato.
+
+**In the app.** The take review, the live line and the retake read `holdNotes`. A sustained wrong swara is found live about 0.6 s after it begins.
+
 ## 11. Risks and open questions
 
 - **One voice.** A model trained mostly on one singer may treat that singer's habits as the raga. The CompMusic professionals and other singers' test takes are the check.
@@ -637,6 +726,10 @@ The model is not run by the app. It waits for the singer's takes: calibration an
 - [P28] V. Vijayan, "Svaras in Space: Representation Learning of Svaras in Carnatic Music", MSc thesis, Universitat Pompeu Fabra, 2026 (ContextGRU; RISE). https://zenodo.org/records/23192675
 - [P29] V. Vijayan, T. Nuttall, X. Serra, "A Rāga Independent Encoder for Svara Representation in Carnatic Music", DLfM 2026. https://dl.acm.org/doi/10.1145/3815723.3815730
 - [P30] N. Shikarpur et al., "Hierarchical Generative Modeling of Melodic Vocal Contours in Hindustani Classical Music" (GaMaDHaNi), ISMIR 2024. https://arxiv.org/abs/2408.12658
+- [P31] X. Cao, Z. Fan, T. Svendsen, G. Salvi, "An Analysis of Goodness of Pronunciation for Child Speech", Interspeech 2023 (artificial errors checked against real ones). https://www.isca-archive.org/interspeech_2023/cao23_interspeech.pdf
+- [P32] M. Morise, F. Yokomori, K. Ozawa, "WORLD: A Vocoder-Based High-Quality Speech Synthesis System for Real-Time Applications", IEICE Transactions on Information and Systems E99-D(7), 2016. https://doi.org/10.1587/transinf.2015EDP7457
+- [P33] A. Mesaros, T. Heittola, T. Virtanen, "Metrics for Polyphonic Sound Event Detection", Applied Sciences 6(6):162, 2016 (event-based metrics with a collar; sed_eval). https://doi.org/10.3390/app6060162
+- [P34] E. B. Wilson, "Probable Inference, the Law of Succession, and Statistical Inference", Journal of the American Statistical Association 22(158):209–212, 1927. https://doi.org/10.1080/01621459.1927.10502953
 
 **Datasets**
 
