@@ -16,7 +16,7 @@ import { api } from '../api.js';
 import { toggle, pitchedJob, stop, isPlaying, settings, onSettings, SA } from '../audio.js';
 import { esc, $, $$, pageHead, transport, seg, toast, errorCard, explain, plural, ARROW, BACK } from '../ui.js';
 import { getUser, refreshUser, userKnown, getRun, startRun } from '../session.js';
-import { parseCell, ragaOf, talaOf, playPlan, cleanCell, cleanLine, applyEdits, cycleGap, offCycle, sustainText, sustainLayout, octaveChecks, notesOutside, allowedNotes, lineText } from '/engine/repertoire.js';
+import { parseCell, ragaOf, talaOf, playPlan, cleanCell, cleanLine, applyEdits, cycleGap, offCycle, isLink, sustainText, sustainLayout, octaveChecks, notesOutside, allowedNotes, lineText } from '/engine/repertoire.js';
 import { harmonise, chordsIn, chordName, chordSpelling, chordVoicing } from '/engine/chords.js';
 
 let INDEX = null;
@@ -398,7 +398,7 @@ async function showComposition(root, id, jumpTo) {
       });
       h += '</span>';
     });
-    const flag = l.link ? 'link' : l.at ? 'lead-in' : l.tail ? 'overlap' : '';
+    const flag = isLink(l, tala, upb) ? 'link' : l.at ? 'lead-in' : l.tail ? 'overlap' : '';
     const gap = offCycle(s.lines, li, tala, upb);
     return '<div class="rp-line nrow" data-s="' + s.i + '" data-l="' + li + '"' + (l.key ? ' data-key="' + esc(l.key) + '"' : '') + '><div class="rp-lh"><button type="button" class="iconbtn rp-loop" data-loop="' + s.i + ':' + li + '" aria-label="Loop this line" title="Loop this line"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.5M13 2v3h-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
       (editing && l.key ? '<button type="button" class="iconbtn rp-pen" data-edit="' + s.i + ':' + li + '" aria-label="Edit this line" title="Edit this line"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3 13l.7-3L10.5 3.2l2.3 2.3L6 12.3zM9.5 4.2l2.3 2.3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' : '') +

@@ -1423,6 +1423,7 @@ var VGEngine = (() => {
     heldNotes: () => heldNotes,
     holdNotes: () => holdNotes,
     idiomatic: () => idiomatic,
+    isLink: () => isLink,
     jathi: () => jathi,
     jathiToScript: () => jathiToScript,
     judgeJathi: () => judgeJathi,
@@ -1441,6 +1442,7 @@ var VGEngine = (() => {
     lineText: () => lineText,
     lineTokens: () => lineTokens,
     lineUnits: () => lineUnits,
+    linkFits: () => linkFits,
     loadModel: () => loadModel,
     makeProjector: () => makeProjector,
     matchRagas: () => matchRagas,
@@ -12199,9 +12201,27 @@ tha , ki-ta tha-ka-dhi-mi | tha-ka-dhi-mi tha-ka-jho-nu (tha-ka-dhi-mi)x2 ||
     const over = units >= cycle && m <= cycle / 2;
     return { units, cycle, over: over ? m : 0, short: over ? 0 : cycle - m, cell };
   }
+  function linkFits(tl, upb, cellsUnits) {
+    if (!tl) return true;
+    const cyc = tl.total * upb, u = cellsUnits.reduce((a2, b) => a2 + b, 0);
+    if (!(u > 0 && u < cyc - 1e-9)) return false;
+    if (u <= cyc / 2 + 1e-9) return true;
+    const lines = [];
+    let a = 0;
+    tl.angas.forEach((g) => {
+      a += g.len * upb;
+      lines.push(a);
+    });
+    let at = 0;
+    return cellsUnits.every((w) => {
+      at += w;
+      return lines.some((x) => Math.abs(x - at) < 1e-9);
+    });
+  }
+  var isLink = (l, tl, upb) => !!(l && l.link && linkFits(tl, upb || 1, (l.cells || []).map(cellUnits)));
   function offCycle(lines, i, tl, upb) {
     const l = lines[i], next = lines[i + 1];
-    if (!l || l.link || l.at || l.tail || l.join || next && next.join) return null;
+    if (!l || isLink(l, tl, upb) || l.at || l.tail || l.join || next && next.join) return null;
     return cycleGap(l.cells, tl, upb);
   }
   var UNITS_PER_BEAT = [1, 2, 3, 4, 6, 8, 12, 16];
@@ -12416,7 +12436,7 @@ tha , ki-ta tha-ka-dhi-mi | tha-ka-dhi-mi tha-ka-jho-nu (tha-ka-dhi-mi)x2 ||
       ["at", "join", "tail", "link"].forEach((k) => {
         delete out[k];
       });
-      if (cyc && u < cyc && Math.abs(u / cyc - Math.round(u / cyc)) > 1e-9) out.link = true;
+      if (cyc && u < cyc && Math.abs(u / cyc - Math.round(u / cyc)) > 1e-9 && linkFits(tl.tala, cyc / tl.tala.total, out.cells.map(cellUnits))) out.link = true;
       return out;
     };
     const content = (a) => ({ cells: a.cells, syl: a.syl && a.syl.length ? a.syl : void 0, label: a.label || void 0 });

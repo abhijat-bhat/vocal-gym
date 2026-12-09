@@ -318,8 +318,9 @@ test('a line off the cycle: how far, where it first goes off, and the lines that
   assert.equal(E.cycleGap(row(13), null, 2), null);
   assert.equal(E.cycleGap([], adi, 2), null);
   // links, lead-ins, overlap cells and both rows of a split line are short or long on purpose
-  const off = { cells: row(13) }, lines = [off, { cells: row(13), link: true }, { cells: row(13), at: 3 }, { cells: row(13), tail: 1 }, { cells: row(13) }, { cells: row(3), join: true }, off];
-  assert.deepEqual(lines.map((_, i) => E.offCycle(lines, i, rup, 2) ? i : null).filter(x => x !== null), [0, 6]);
+  const off = { cells: row(13) }, lines = [off, { cells: row(5), link: true }, { cells: row(13), at: 3 }, { cells: row(13), tail: 1 }, { cells: row(13) }, { cells: row(3), join: true }, off, { cells: row(11), link: true }];
+  // v0.12: a "link" of 11 units in a cycle of 12, not on an anga line, is a line one unit short
+  assert.deepEqual(lines.map((_, i) => E.offCycle(lines, i, rup, 2) ? i : null).filter(x => x !== null), [0, 6, 7]);
   assert.equal(E.offCycle(lines, 99, rup, 2), null);
 });
 
@@ -425,7 +426,7 @@ test('every imported composition reads, resolves its pitches and plays on its gr
       playable++;
       s.lines.forEach((l, li) => {
         lines++;
-        if (!l.link && !l.at) onCycle += tl && E.rowFits(tl.tala, s.unitsPerBeat || c.tala.unitsPerBeat, l.cells.map(E.cellUnits)) ? 1 : 0; else onCycle++;
+        if (!E.isLink(l, tl && tl.tala, s.unitsPerBeat || (c.tala && c.tala.unitsPerBeat)) && !l.at) onCycle += tl && E.rowFits(tl.tala, s.unitsPerBeat || c.tala.unitsPerBeat, l.cells.map(E.cellUnits)) ? 1 : 0; else onCycle++;
         const ps = E.linePitches(raga, l.cells);
         ok(ps.every(n => n.p === null || (Number.isInteger(n.p) && n.p >= -24 && n.p <= 36)), c.id + ' ' + si + ':' + li + ': pitches in range');
         (l.syl || []).forEach(([u]) => ok(u >= 0 && u <= E.lineUnits(l.cells) + 1e-9, c.id + ' ' + si + ':' + li + ': a syllable inside its line'));
@@ -635,6 +636,20 @@ test('withOctave rewrites one token, counting karvais, and nothing else', () => 
   assert.equal(E.withOctave("S' R", 0, 0), 'S R');
   assert.equal(E.withOctave('S R', 1, -2), 'S R..');
 });
+test('a link is short: half a cycle or less, or ending on an anga line; a row one unit short is off the cycle', () => {
+  const adi = E.talaOf('Adi').tala, u = cells => cells.map(E.cellUnits);
+  assert.equal(E.linkFits(adi, 4, u(['S , R G M P D N'])), true, 'a quarter of a cycle');
+  assert.equal(E.linkFits(adi, 4, u(["S R G M P D N S' S' N D P M G R S"])), true, 'half a cycle');
+  assert.equal(E.linkFits(adi, 4, u(["S R G M P D N S' S' N D P M G R S", "S R G M P D N S'"])), true, 'the laghu and a drutam, on its anga lines');
+  // Abhogi's jathiswaram: 15 units where the laghu has 16, then both drutams
+  const abhogi = ["R' , S' D M G' R' S' D M R' S' D M D", "S' D , M G R S' D", 'M G R S R G M D'];
+  assert.equal(E.linkFits(adi, 4, u(abhogi)), false);
+  assert.equal(E.isLink({ cells: abhogi, link: true }, adi, 4), false);
+  assert.deepEqual(E.offCycle([{ cells: abhogi, link: true }], 0, adi, 4), { units: 31, cycle: 32, over: 0, short: 1, cell: 0 });
+  assert.equal(E.offCycle([{ cells: ['S , R G M P D N'], link: true }], 0, adi, 4), null);
+  assert.equal(E.linkFits(adi, 4, u(["S R G M P D N S' S' N D P M G R S", "S R G M P D N S'", "S R G M P D N"])), false, 'a whole cycle less one unit');
+});
+
 test('octave checks: a spike, a run read differently, and what they leave alone', () => {
   const one = (...rows) => E.octaveChecks([{ lines: rows.map(cells => ({ cells })) }])[0];
   // the singer's example: the fix, what it changes, and the same units

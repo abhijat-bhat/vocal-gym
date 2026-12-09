@@ -326,11 +326,26 @@ export function cycleGap(cells, tl, upb) {
   const over = units >= cycle && m <= cycle / 2;
   return { units, cycle, over: over ? m : 0, short: over ? 0 : cycle - m, cell };
 }
+/* v0.12: a link is a short phrase on a row of its own that leads back into a line: shorter than a cycle, and either
+   half a cycle or less or ending on an anga line. A row longer than that which stops short of the cycle is a line with
+   a swara missing (Abhogi's jathiswaram has one of 31 units in a cycle of 32), and is off the cycle, not a link.
+   linkFits takes the row's cells' units; isLink a line the importer marked link, read by that rule */
+export function linkFits(tl, upb, cellsUnits) {
+  if (!tl) return true;
+  const cyc = tl.total * upb, u = cellsUnits.reduce((a, b) => a + b, 0);
+  if (!(u > 0 && u < cyc - 1e-9)) return false;
+  if (u <= cyc / 2 + 1e-9) return true;
+  // every cell ends on an anga line
+  const lines = []; let a = 0; tl.angas.forEach(g => { a += g.len * upb; lines.push(a); });
+  let at = 0;
+  return cellsUnits.every(w => { at += w; return lines.some(x => Math.abs(x - at) < 1e-9); });
+}
+export const isLink = (l, tl, upb) => !!(l && l.link && linkFits(tl, upb || 1, (l.cells || []).map(cellUnits)));
 /* the same for line i of a section, null for the lines that are short or long on purpose: a link, a lead-in, a
    line with an overlap cell, and both rows of a line split in two */
 export function offCycle(lines, i, tl, upb) {
   const l = lines[i], next = lines[i + 1];
-  if (!l || l.link || l.at || l.tail || l.join || (next && next.join)) return null;
+  if (!l || isLink(l, tl, upb) || l.at || l.tail || l.join || (next && next.join)) return null;
   return cycleGap(l.cells, tl, upb);
 }
 export const UNITS_PER_BEAT = [1, 2, 3, 4, 6, 8, 12, 16];
@@ -494,7 +509,7 @@ export function applyEdits(comp, edits) {
     delete out.fixed;
     if (base && Math.abs(unitsOfLine(base) - u) < 1e-9) return out;
     ['at', 'join', 'tail', 'link'].forEach(k => { delete out[k]; });
-    if (cyc && u < cyc && Math.abs(u / cyc - Math.round(u / cyc)) > 1e-9) out.link = true;
+    if (cyc && u < cyc && Math.abs(u / cyc - Math.round(u / cyc)) > 1e-9 && linkFits(tl.tala, cyc / tl.tala.total, out.cells.map(cellUnits))) out.link = true;
     return out;
   };
   const content = a => ({ cells: a.cells, syl: a.syl && a.syl.length ? a.syl : undefined, label: a.label || undefined });

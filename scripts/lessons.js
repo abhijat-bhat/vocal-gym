@@ -14,7 +14,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { parseCell, cellUnits, lineUnits, talaOf, rowFits } from '../src/engine/repertoire.js';
+import { parseCell, cellUnits, lineUnits, talaOf, rowFits, linkFits } from '../src/engine/repertoire.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const RAW = n => JSON.parse(readFileSync(join(ROOT, 'data', 'lessons', n + '.raw.json'), 'utf8'));
@@ -37,7 +37,7 @@ function compose({ key, source, name, title, type, raga, ragas, tala, composer, 
       stats.rows++; stats.lines++; if (l.syl && l.syl.length) stats.sahitya++;
       const u = lineUnits(l.cells), whole = Math.abs(u / cyc - Math.round(u / cyc)) < 1e-9;
       if (whole && u > 0) stats.full++;
-      else if (u < cyc && i === s.lines.length - 1) { l.link = true; stats.link++; }
+      else if (i === s.lines.length - 1 && linkFits(tl.tala, upb, l.cells.map(cellUnits))) { l.link = true; stats.link++; }
       else stats.partial++;
     });
     if (s.unitsPerBeat === 1) delete s.unitsPerBeat;
@@ -148,7 +148,7 @@ export function measure(c) {
       if (l.syl && l.syl.length) withSyl++;
       const us = l.cells.map(cellUnits), sum = us.reduce((a, b) => a + b, 0), cyc = tl ? tl.tala.total * upb : 0;
       // a line that fills its cycles, a short phrase or lead-in the source writes on purpose, or a short last line
-      if (!tl || rowFits(tl.tala, upb, us) || l.at || l.tail || l.join || (s.lines[i + 1] && s.lines[i + 1].join) || (l.link && sum < cyc)) fits++;
+      if (!tl || rowFits(tl.tala, upb, us) || l.at || l.tail || l.join || (s.lines[i + 1] && s.lines[i + 1].join) || (l.link && linkFits(tl.tala, upb, us))) fits++;
       l.cells.forEach(x => parseCell(x).forEach(t => {
         if (t.s === ',') return;
         swaras++;
