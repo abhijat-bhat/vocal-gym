@@ -32,7 +32,7 @@ export function mount(root, meta) {
     '<div class="sing-bar"><div id="s-raga"></div>' +
     '<div class="sing-controls"><label class="lab">Sa <select id="s-sa" aria-label="Pitch of Sa">' + SA.map((s, i) => '<option value="' + i + '">' + s[0] + '</option>').join('') + '</select></label>' +
     '<label class="acct-check"><input type="checkbox" id="s-drone" checked> Drone, in earphones</label>' +
-    '<label class="acct-check"><input type="checkbox" id="s-model" checked> Phrase check <span class="muted">(experimental)</span></label>' +
+    '<label class="acct-check"><input type="checkbox" id="s-model"> Phrase check <span class="muted">(experimental)</span></label>' +
     '<label class="btn" for="s-file">Open a recording</label><input type="file" id="s-file" accept="audio/*" class="sr-only">' +
     '<button class="btn primary play" id="s-go">Start singing</button></div></div>' +
     '<p class="pr-err" id="s-err" role="alert"></p>' +
