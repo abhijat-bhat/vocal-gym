@@ -98,13 +98,14 @@ The measures of `scripts/lessons.js`, weighted by lines: tala fit 0.983, swaras 
 
 ### Octave checks
 
-933 suggestions on 851 lines (4.0%) in 506 compositions, listed in [`docs/octave-review.md`](octave-review.md). These are questions, not findings, and they do not count against the score above. 950 compositions (61.4%) have neither an off-cycle tag nor an octave question.
+943 suggestions on 859 lines (4.0%) in 508 compositions, listed in [`docs/octave-review.md`](octave-review.md). These are questions, not findings, and they do not count against the score above. 949 compositions (61.3%) have neither an off-cycle tag nor an octave question.
 
 | Group | Suggestions |
 | --- | --- |
-| Both checks agree | 198 |
+| Both checks agree | 200 |
 | One swara far from both neighbours | 407 |
-| The same swaras read differently elsewhere in the piece | 328 |
+| One swara over an octave from both neighbours | 10 |
+| The same swaras read differently elsewhere in the piece | 326 |
 
 ### Size
 

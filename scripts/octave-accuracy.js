@@ -49,7 +49,7 @@ const swaraCount = cell => parseCell(cell).filter(t => t.s !== ',').length;
 
 /* ---- planted slips ---- */
 function planted() {
-  const rand = rng(SEED), tally = { trials: 0, caught: 0, exact: 0, spike: 0, piece: 0, up: { t: 0, c: 0 }, down: { t: 0, c: 0 }, shortPiece: { t: 0, c: 0 }, longPiece: { t: 0, c: 0 } };
+  const rand = rng(SEED), tally = { trials: 0, caught: 0, exact: 0, spike: 0, leap: 0, piece: 0, up: { t: 0, c: 0 }, down: { t: 0, c: 0 }, shortPiece: { t: 0, c: 0 }, longPiece: { t: 0, c: 0 } };
   const usable = comps.filter(c => c.sections.some(s => s.lines.length));
   let guard = 0;
   while (tally.trials < TRIALS && guard++ < TRIALS * 40) {
@@ -66,7 +66,7 @@ function planted() {
     const found = octaveChecks(sections)[si][li], hit = found.find(f => f.changes.some(x => x.cell === ci && x.tok === tok));
     const lines = c.sections.reduce((n, s) => n + s.lines.length, 0), band = lines >= 12 ? tally.longPiece : tally.shortPiece, side = dir > 0 ? tally.up : tally.down;
     tally.trials++; band.t++; side.t++;
-    if (hit) { tally.caught++; band.c++; side.c++; if (hit.cells.join(' ') === line.cells.join(' ')) tally.exact++; if (hit.checks.includes('spike')) tally.spike++; if (hit.checks.includes('piece')) tally.piece++; }
+    if (hit) { tally.caught++; band.c++; side.c++; if (hit.cells.join(' ') === line.cells.join(' ')) tally.exact++; if (hit.checks.includes('spike')) tally.spike++; if (hit.checks.includes('leap')) tally.leap++; if (hit.checks.includes('piece')) tally.piece++; }
   }
   return tally;
 }
@@ -101,7 +101,7 @@ function twoSources() {
 
 /* ---- a sample to mark ---- */
 function sampleOf() {
-  const groups = { both: [], spike: [], piece: [] };
+  const groups = { both: [], spike: [], piece: [], leap: [] };
   comps.forEach(c => octaveChecks(c.sections).forEach((ls, si) => ls.forEach((found, li) => found.forEach((x, n) => {
     const g = x.checks.length === 2 ? 'both' : x.checks[0];
     groups[g].push({ id: c.id + ':' + si + ':' + li + ':' + n, c, si, li, x });
@@ -123,7 +123,7 @@ function document() {
   L.push('| Suggested exactly the original back, of those caught | ' + pc(p.exact, p.caught) + ' | ' + p.caught + ' |');
   L.push('| Moved up | ' + pc(p.up.c, p.up.t) + ' | ' + p.up.t + ' |', '| Moved down | ' + pc(p.down.c, p.down.t) + ' | ' + p.down.t + ' |');
   L.push('| In a piece of 12 lines or more | ' + pc(p.longPiece.c, p.longPiece.t) + ' | ' + p.longPiece.t + ' |', '| In a shorter piece | ' + pc(p.shortPiece.c, p.shortPiece.t) + ' | ' + p.shortPiece.t + ' |', '');
-  L.push('Of those caught, the “one swara far from both neighbours” check caught ' + pc(p.spike, p.caught) + ' and “the same swaras elsewhere” ' + pc(p.piece, p.caught) + ' (some by both). The rest go unflagged, so a line with no tag is not proof that its octaves are right.', '');
+  L.push('Of those caught, the “one swara far from both neighbours” check caught ' + pc(p.spike, p.caught) + ', “one swara over an octave from both” ' + pc(p.leap, p.caught) + ' and “the same swaras elsewhere” ' + pc(p.piece, p.caught) + ' (some by both). The rest go unflagged, so a line with no tag is not proof that its octaves are right.', '');
   L.push('This says nothing about false alarms: a real leap that looks like a slip is flagged all the same.', '');
   L.push('## 2. Two sources (a small, independent check)', '', t.lessons + ' lesson' + (t.lessons === 1 ? '' : 's') + ' exist in both the site and the lesson book with the site’s version in use; ' + t.sharedLines + ' lines match swara for swara once octaves are ignored.', '');
   L.push('| | Lines | Flagged |', '| --- | --- | --- |');
@@ -133,7 +133,7 @@ function document() {
   L.push('## 3. The sample to mark (precision)', '', 'This is the number that matters, and it needs a singer or a teacher. Mark each suggestion below right or wrong, then put the answers in `SAMPLE_MARKS` in `scripts/octave-accuracy.js` and run it again.', '');
   const marks = Object.keys(SAMPLE_MARKS).length;
   L.push(marks ? marks + ' marked so far.' : '**Not marked yet, so precision is unknown.**', '');
-  const NAME = { both: 'Both checks agree', spike: 'One swara far from both neighbours', piece: 'The same swaras read differently elsewhere' };
+  const NAME = { both: 'Both checks agree', spike: 'One swara far from both neighbours', piece: 'The same swaras read differently elsewhere', leap: 'One swara over an octave from both neighbours' };
   Object.keys(s).forEach(g => {
     const it = s[g].items, done = it.filter(x => SAMPLE_MARKS[x.id] != null), right = done.filter(x => SAMPLE_MARKS[x.id]).length;
     L.push('### ' + NAME[g] + ' (' + it.length + ' of ' + s[g].total + ')' + (done.length ? ': ' + right + ' of ' + done.length + ' right' : ''), '');

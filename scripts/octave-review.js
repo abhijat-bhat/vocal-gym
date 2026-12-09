@@ -13,10 +13,11 @@ import { octaveChecks, sustainText } from '../src/engine/repertoire.js';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DIR = join(ROOT, 'data', 'repertoire', 'c');
 export const REVIEW = join(ROOT, 'docs', 'octave-review.md');
-const CHECK_NAME = { spike: 'one swara far from both neighbours', piece: 'same swaras elsewhere in the piece' };
+const CHECK_NAME = { spike: 'one swara far from both neighbours', leap: 'one swara over an octave from both neighbours', piece: 'same swaras elsewhere in the piece' };
 const TIERS = [
   ['Both checks agree', x => x.checks.length === 2],
   ['One swara far from both neighbours', x => x.checks[0] === 'spike' && x.checks.length === 1],
+  ['One swara over an octave from both neighbours', x => x.checks[0] === 'leap' && x.checks.length === 1],
   ['The same swaras read differently elsewhere in the piece', x => x.checks[0] === 'piece' && x.checks.length === 1]
 ];
 const cellOut = t => '`' + t.replace(/`/g, '') + '`';

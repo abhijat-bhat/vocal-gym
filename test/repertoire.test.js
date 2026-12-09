@@ -656,6 +656,14 @@ test('octave checks: a spike, a run read differently, and what they leave alone'
   // both checks agreeing say so
   const both = one(["N S' R' S N D"], ["N S' R' S N D"], ["N S' R' S' N D"], ["N S' R' S' N D"], ["N S' R' S' N D"], ["N S' R' S' N D"], ["N S' R' S' N D"]);
   assert.deepEqual(both[0][0].checks.slice().sort(), ['piece', 'spike']);
+  // a swara over an octave from both neighbours: Abhogi's jathiswaram prints D S. R for D S R
+  const [lp] = one(["S' , , , , , D S' D M , G R S R G", 'S , , , , , D S.', 'R G , M D M D D'])[0];
+  assert.deepEqual(lp.changes, [{ cell: 1, tok: 7, was: 'S.', now: 'S' }]);
+  assert.deepEqual(lp.checks, ['leap']);
+  // and its anupallavi, S' S. D: an octave up is S
+  assert.deepEqual(one(["S' R' S' D , , G' R' S' D , G M D M D", "S' , , , , , S. D", 'M G R S R G M D'])[0].map(x => x.changes[0].now), ['S']);
+  // a leap of over an octave on one side only is a phrase moving to another octave, left alone
+  assert.deepEqual(one(['S R G P S. N. S R'])[0], []);
 });
 test('every suggestion in the repertoire only moves octaves, inside what the line already was', () => {
   const clean = new Set();

@@ -12010,13 +12010,20 @@ tha , ki-ta tha-ka-dhi-mi | tha-ka-dhi-mi tha-ka-jho-nu (tha-ka-dhi-mi)x2 ||
         const a = q[i - 1].p, b = q[i].p, e = q[i + 1].p;
         if (Math.abs(a - b) < SPIKE_LEAP || Math.abs(b - e) < SPIKE_LEAP) continue;
         if (q[i - 1].s === q[i].s && q[i + 1].s === q[i].s) continue;
-        [1, -1].forEach((d) => {
-          const n = b + d * OCT, o = q[i].o + d;
-          if (Math.abs(a - n) > SPIKE_NEAR || Math.abs(n - e) > SPIKE_NEAR || !inRange(q[i], o)) return;
+        const offer = (o, check) => {
           const same = found.find((x) => x.ids.includes(i) && x.changes[x.ids.indexOf(i)].now === noteText(q[i], o));
-          if (same) same.checks = ["spike", "piece"];
-          else found.push(suggest(si, li, [i], () => o, ["spike"]));
+          if (same) same.checks = [check, "piece"];
+          else found.push(suggest(si, li, [i], () => o, [check]));
+        };
+        let near = false;
+        [1, -1].forEach((d2) => {
+          const n = b + d2 * OCT, o = q[i].o + d2;
+          if (Math.abs(a - n) > SPIKE_NEAR || Math.abs(n - e) > SPIKE_NEAR || !inRange(q[i], o)) return;
+          near = true;
+          offer(o, "spike");
         });
+        const d = Math.sign(a - b);
+        if (!near && Math.abs(a - b) > OCT && Math.abs(e - b) > OCT && Math.sign(e - b) === d && inRange(q[i], q[i].o + d)) offer(q[i].o + d, "leap");
       }
       out[si][li] = found.sort((x, y) => x.first - y.first).map(({ first, ids, ...x }) => x);
     }));

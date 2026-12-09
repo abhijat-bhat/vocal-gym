@@ -535,6 +535,7 @@ async function showComposition(root, id, jumpTo) {
   const octaveWhy = x => {
     const ch = x.changes[0], one = x.changes.length === 1, up = /'/.test(ch.now) && !/'/.test(ch.was) || /\./.test(ch.was) && !/\./.test(ch.now), said = [];
     if (x.checks.includes('spike')) said.push('The ' + ch.was + ' sits far from the swaras on both sides of it, and an octave ' + (up ? 'up' : 'down') + ' it would sit next to them.');
+    if (x.checks.includes('leap')) said.push('The ' + ch.was + ' sits more than an octave from the swaras on both sides of it. An octave ' + (up ? 'up' : 'down') + ' it is still a leap, but one a singer makes.');
     if (x.checks.includes('piece')) said.push('Elsewhere in this piece the same swaras read <code>' + esc(x.usually) + '</code>' + (x.times > 1 ? ' (' + x.times + ' times)' : '') + (one ? '.' : ', which these ' + x.changes.length + ' changes match.'));
     return said.join(' ');
   };

@@ -527,6 +527,8 @@ export function applyEdits(comp, edits) {
    be damaged by correcting it unasked.
      spike  one swara far from both its neighbours, which an octave's move would bring close to both: R' S S' (S').
             S S' S is left alone: a swara and its own octave is a phrase, not a slip
+     leap   one swara more than an octave from both its neighbours, both on one side, which an octave's move brings
+            nearer to both: D S. R (S). A leap of more than an octave away and straight back is rare in singing
      piece  the same swaras elsewhere in this composition, usually with another octave shape: a run with a mark left off,
             which a spike cannot show since its notes move together
    A fix stays inside the range the piece already uses, and one from the piece must not make the line leap further. */
@@ -557,7 +559,7 @@ export function withOctave(cell, tok, o) {
 const notesOf = l => (l.cells || []).flatMap((cell, ci) => parseCell(cell).map((t, tok) => ({ cell: ci, tok, s: t.s, v: t.v, o: t.o, p: PLACE[t.s] + OCT * t.o })).filter(n => n.s !== ','));
 const pathAround = (q, from, to, at) => { let n = 0; for (let i = Math.max(1, from); i <= Math.min(q.length - 1, to + 1); i++) n += Math.abs(at(i) - at(i - 1)); return n; };
 /* sections → the same shape by line: for sections[i].lines[j], the suggestions
-   [{ changes: [{ cell, tok, was, now }], checks: ['spike', 'piece'], usually?: 'the reading elsewhere', times?: n, cells: the line's cells with this fix }] */
+   [{ changes: [{ cell, tok, was, now }], checks: ['spike' or 'leap', 'piece'], usually?: 'the reading elsewhere', times?: n, cells: the line's cells with this fix }] */
 export function octaveChecks(sections) {
   const lines = sections.map(s => s.lines.map(notesOf));
   const out = sections.map(s => s.lines.map(() => []));
@@ -633,13 +635,21 @@ export function octaveChecks(sections) {
       const a = q[i - 1].p, b = q[i].p, e = q[i + 1].p;
       if (Math.abs(a - b) < SPIKE_LEAP || Math.abs(b - e) < SPIKE_LEAP) continue;
       if (q[i - 1].s === q[i].s && q[i + 1].s === q[i].s) continue;   // S S' S: a swara and its octave, on purpose
+      const offer = (o, check) => {
+        const same = found.find(x => x.ids.includes(i) && x.changes[x.ids.indexOf(i)].now === noteText(q[i], o));
+        if (same) same.checks = [check, 'piece'];
+        else found.push(suggest(si, li, [i], () => o, [check]));
+      };
+      let near = false;
       [1, -1].forEach(d => {
         const n = b + d * OCT, o = q[i].o + d;
         if (Math.abs(a - n) > SPIKE_NEAR || Math.abs(n - e) > SPIKE_NEAR || !inRange(q[i], o)) return;
-        const same = found.find(x => x.ids.includes(i) && x.changes[x.ids.indexOf(i)].now === noteText(q[i], o));
-        if (same) same.checks = ['spike', 'piece'];
-        else found.push(suggest(si, li, [i], () => o, ['spike']));
+        near = true; offer(o, 'spike');
       });
+      // leap: more than an octave from both neighbours, on the same side; an octave toward them is still a leap,
+      // but a sung one (D S. R in Abhogi's jathiswaram: D S R)
+      const d = Math.sign(a - b);
+      if (!near && Math.abs(a - b) > OCT && Math.abs(e - b) > OCT && Math.sign(e - b) === d && inRange(q[i], q[i].o + d)) offer(q[i].o + d, 'leap');
     }
     out[si][li] = found.sort((x, y) => x.first - y.first).map(({ first, ids, ...x }) => x);
   }));
