@@ -1241,4 +1241,29 @@ body.has-sessionbar .result .explain{display:none}
 .sing-list b{color:var(--bad)}
 .sing-inton-list{list-style:none;padding-left:0}
 .sing-inton-list b{color:var(--fg);display:inline-block;min-width:3ch}
-@media (max-width:760px){.sing-bar{grid-template-columns:1fr}.sing-controls{justify-content:flex-start}}
+/* v0.12 take review */
+.sing-review{margin-top:var(--s7)}
+.sing-rv-fit{font-family:var(--font-display);font-size:1.35rem;margin:var(--s3) 0 var(--s1)}
+.sing-rv-fit b{color:var(--saffron);font-size:1.6rem}
+.sing-rv-view canvas{height:clamp(260px,40vh,440px);cursor:pointer}
+.sing-rv-zoom canvas{height:clamp(220px,32vh,340px);cursor:default}
+.sing-rv-zoom[hidden]{display:none}
+.sing-review audio{display:block;width:100%;max-width:640px;margin-top:var(--s3)}
+.sing-review audio[hidden]{display:none}
+.sing-rv-cols{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:var(--s6);margin-top:var(--s5)}
+.sing-rv-cols h3{margin:0 0 var(--s3)}
+.sing-rv-flags{list-style:none;margin:0;padding:0;max-height:420px;overflow-y:auto}
+.sing-rv-flags li{display:flex;gap:var(--s3);align-items:baseline;padding:var(--s2) 0;border-bottom:1px solid var(--line)}
+.sing-rv-flags li[aria-current]{background:var(--saffron-soft)}
+.sing-rv-flags b{color:var(--bad)}
+.sing-rv-t{font-family:var(--font-mono);font-size:.9rem;min-width:5ch;min-height:32px;background:transparent;border:1px solid var(--line-2);border-radius:var(--radius-sm);color:var(--fg);cursor:pointer;flex:none}
+.sing-rv-t:hover,.sing-rv-t:focus-visible{border-color:var(--saffron)}
+.sing-bars{display:grid;gap:var(--s1)}
+.sing-bar-row{display:grid;grid-template-columns:3.5ch minmax(0,1fr) 4ch;gap:var(--s2);align-items:center}
+.sing-bar-lab{font-weight:600}
+.sing-bar-track{height:10px;background:var(--line)}
+.sing-bar-fill{display:block;height:100%;background:var(--fg-2)}
+.sing-bar-row.off .sing-bar-lab,.sing-bar-row.off .sing-bar-val{color:var(--bad)}
+.sing-bar-row.off .sing-bar-fill{background:var(--bad)}
+.sing-bar-val{text-align:right;font-variant-numeric:tabular-nums;color:var(--muted)}
+@media (max-width:760px){.sing-bar{grid-template-columns:1fr}.sing-controls{justify-content:flex-start}.sing-rv-cols{grid-template-columns:1fr}}

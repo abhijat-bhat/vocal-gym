@@ -129,3 +129,185 @@ export function readModel({ logp, starts, model, raga, thresholds, grid = MODEL_
   });
   return { events, windows: starts.length, flagged, scores };
 }
+
+/* ---- v0.12: the model itself, the turning-point rule, and the raga from the swaras held ---- */
+
+/* The turning-point rule's settings (research/conformance/evaluate_singer.py TURN, tuned by tune_turns.py on
+   Mayamalavagowla only, section 10.9 of the research document). In Mohanam and Kalyani it fires on correct gamakas. */
+export const TURN_DEFAULTS = Object.freeze({ dwell: 0.10, margin: 25, prominence: 40, tol: 20, reach: 0.3, minHold: 0.15, ragas: Object.freeze(['mela15']) });
+
+/* Turns of the contour: local extremes from which the pitch moves away by at least `prominence` cents on both sides
+   within `reach` seconds. Each: [first frame, last frame, mean cents] of the frames around it within `tol` cents. */
+export function turningPoints(c, opts) {
+  const o = { ...TURN_DEFAULTS, grid: MODEL_INPUT.grid, ...(opts || {}) }, n = c.length, R = Math.round(o.reach / o.grid), out = [];
+  const v = i => !Number.isNaN(c[i]);
+  let i = 1;
+  while (i < n - 1) {
+    if (!(v(i - 1) && v(i) && v(i + 1))) { i++; continue; }
+    let j = i;
+    while (j + 1 < n && v(j + 1) && c[j + 1] === c[i]) j++;
+    if (j + 1 >= n || !v(j + 1)) { i = j + 1; continue; }
+    const hi = c[i - 1] < c[i] && c[j + 1] < c[i], lo = c[i - 1] > c[i] && c[j + 1] > c[i];
+    if (hi || lo) {
+      const sign = hi ? 1 : -1;
+      const reachOut = (from, to) => {
+        let best = -Infinity, any = false;
+        for (let k = Math.max(0, from); k < Math.min(n, to); k++) if (v(k)) { any = true; best = Math.max(best, sign * (c[i] - c[k])); }
+        return any && best >= o.prominence;
+      };
+      if (reachOut(i - R, i) && reachOut(j + 1, j + 1 + R)) {
+        let a = i, b = j;
+        while (a > 0 && v(a - 1) && Math.abs(c[a - 1] - c[i]) <= o.tol) a--;
+        while (b + 1 < n && v(b + 1) && Math.abs(c[b + 1] - c[i]) <= o.tol) b++;
+        let s = 0; for (let k = a; k <= b; k++) s += c[k];
+        out.push([a, b, s / (b - a + 1)]);
+      }
+    }
+    i = j + 1;
+  }
+  return out;
+}
+
+/* The turning-point rule: a turn that stays at least `dwell` s (and less than a held note) within `margin` cents of a
+   position the raga does not use: a wrong swara touched in passing. Events as readModel's, source 'turn'. */
+export function turnFlags(c, positions, opts) {
+  const o = { ...TURN_DEFAULTS, grid: MODEL_INPUT.grid, ...(opts || {}) }, allowed = new Set([...positions].map(p => ((p % 12) + 12) % 12)), out = [];
+  for (const [a, b, m] of turningPoints(c, o)) {
+    const d = (b - a + 1) * o.grid, k = Math.round(m / 100), pc = ((k % 12) + 12) % 12, dev = m - 100 * k;
+    if (o.dwell <= d && d < o.minHold && !allowed.has(pc) && Math.abs(dev) <= o.margin) {
+      out.push({ start: a * o.grid, end: b * o.grid + o.grid, source: 'turn', kind: 'turn', what: NAMES[pc], score: d });
+    }
+  }
+  return out;
+}
+const NAMES = ['S', 'R1', 'R2', 'G2', 'G3', 'M1', 'M2', 'P', 'D1', 'D2', 'N2', 'N3'];
+
+/* Flags that overlap merged into one, keeping the strongest's name: for showing a take's flags. */
+export function mergeFlags(events) {
+  const out = [];
+  for (const e of [...events].sort((a, b) => a.start - b.start || b.score - a.score)) {
+    const last = out[out.length - 1];
+    if (last && last.source === e.source && e.start < last.end) {
+      last.end = Math.max(last.end, e.end);
+      if (e.score > last.score) Object.assign(last, { what: e.what, kind: e.kind, score: e.score });
+    } else out.push({ ...e });
+  }
+  return out;
+}
+
+function f32(b64) {
+  const bin = atob(b64), u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return new Float32Array(u.buffer);
+}
+
+/* The model as research/conformance/export_onnx.py --js writes it (app/models/raga-coach.json), ready for runModel. */
+export function loadModel(json) {
+  if (!json || json.format !== 'vocal-gym-tcn-1') throw new Error('loadModel: not a vocal-gym-tcn-1 model');
+  return {
+    ragas: json.ragas, mistakeClasses: json.mistakeClasses, thresholds: json.thresholds, input: json.input, note: json.note,
+    layers: json.layers.map(L => ({ cin: L.cin, cout: L.cout, k: L.k, dilation: L.dilation, w: f32(L.w), b: f32(L.b) })),
+    out: { cin: json.out.cin, cout: json.out.cout, w: f32(json.out.w), b: f32(json.out.b) },
+    nClasses: json.out.cout
+  };
+}
+
+/* The model's log-probabilities for a batch from modelInput ([n, 6, frames]): one Float64Array of classes per window.
+   Dilated convolutions (batch norm folded in) with ReLU, the mean over time, a linear layer, log-softmax. */
+export function runModel(model, batch, frames = MODEL_INPUT.frames) {
+  const T = frames, c0 = model.layers[0].cin, n = Math.floor(batch.length / (c0 * T));
+  const maxC = Math.max(c0, ...model.layers.map(L => L.cout));
+  let bufA = new Float32Array(maxC * T), bufB = new Float32Array(maxC * T);
+  const rows = [];
+  for (let w = 0; w < n; w++) {
+    let h = batch.subarray(w * c0 * T, (w + 1) * c0 * T), cin = c0;
+    for (const L of model.layers) {
+      const y = h === bufA ? bufB : bufA, K = L.k, d = L.dilation, half = K >> 1;
+      for (let o = 0; o < L.cout; o++) {
+        const yo = o * T;
+        y.fill(L.b[o], yo, yo + T);
+        for (let i = 0; i < cin; i++) {
+          const hi = i * T, wo = (o * cin + i) * K;
+          for (let k = 0; k < K; k++) {
+            const wv = L.w[wo + k], off = (k - half) * d, t0 = Math.max(0, -off), t1 = Math.min(T, T - off);
+            for (let t = t0; t < t1; t++) y[yo + t] += wv * h[hi + t + off];
+          }
+        }
+        for (let t = yo; t < yo + T; t++) if (y[t] < 0) y[t] = 0;
+      }
+      h = y; cin = L.cout;
+    }
+    const m = new Float64Array(cin);
+    for (let i = 0; i < cin; i++) { let s = 0; for (let t = 0; t < T; t++) s += h[i * T + t]; m[i] = s / T; }
+    const z = new Float64Array(model.out.cout);
+    let top = -Infinity;
+    for (let o = 0; o < z.length; o++) {
+      let s = model.out.b[o];
+      for (let i = 0; i < cin; i++) s += model.out.w[o * cin + i] * m[i];
+      z[o] = s; if (s > top) top = s;
+    }
+    let sum = 0; for (let o = 0; o < z.length; o++) sum += Math.exp(z[o] - top);
+    const lse = top + Math.log(sum);
+    for (let o = 0; o < z.length; o++) z[o] -= lse;
+    rows.push(z);
+  }
+  return rows;
+}
+
+/* Seconds held on each of the 12 positions: held notes (heldNotes) within `margin` cents of a position. */
+export function swaraTime(notes, margin = 35) {
+  const time = new Float64Array(12);
+  for (const nt of notes) {
+    const k = Math.round(nt.cents / 100), dev = nt.cents - 100 * k;
+    if (Math.abs(dev) <= margin) time[((k % 12) + 12) % 12] += nt.end - nt.start;
+  }
+  return time;
+}
+
+/* Seconds the voice spends within `margin` cents of each of the 12 positions, over every voiced frame of a contour
+   (frames `grid` seconds apart). Unlike held notes, this counts swaras sung with gamaka. */
+export function contourTime(cents, margin = 35, grid = MODEL_INPUT.grid) {
+  const time = new Float64Array(12);
+  for (const v of cents) {
+    if (Number.isNaN(v)) continue;
+    const k = Math.round(v / 100);
+    if (Math.abs(v - 100 * k) <= margin) time[((k % 12) + 12) % 12] += grid;
+  }
+  return time;
+}
+
+/* The share of the time in `time` (from swaraTime or contourTime) that is on the given positions. */
+export function fitShare(time, positions) {
+  const allowed = new Set([...positions].map(p => ((p % 12) + 12) % 12));
+  let on = 0, all = 0;
+  time.forEach((s, p) => { all += s; if (allowed.has(p)) on += s; });
+  return all > 0 ? on / all : 0;
+}
+
+/* Which ragas the swaras fit: for each raga ({ id, positions }), the share of the time on its positions (inside) times
+   the share of its positions sung at least `minShare` of the time (covered). Ragas with the same positions are one
+   match. `notes` is held notes (heldNotes) or a 12-long array of seconds (contourTime). Returns { time, total, used,
+   matches: [{ positions, ids, score, inside, covered, missing, extra }], tied }, best first; `tied` when the best two
+   are within `tie` of each other, so the swaras alone cannot tell them apart. No matches under `minSeconds`.
+   A swara sung only with gamaka (Mayamalavagowla's R1) can sit off its position, so read this as a guide. */
+export function matchRagas(notes, ragas, opts) {
+  const o = { minShare: 0.03, minSeconds: 2, top: 3, margin: 35, tie: 0.03, ...(opts || {}) };
+  const time = notes.length === 12 && typeof notes[0] === 'number' ? Float64Array.from(notes) : swaraTime(notes, o.margin);
+  const total = time.reduce((a, b) => a + b, 0);
+  const used = [...time.keys()].filter(p => total > 0 && time[p] / total >= o.minShare);
+  if (total < o.minSeconds) return { time, total, used, matches: [], tied: false };
+  const groups = new Map();
+  for (const r of ragas) {
+    const P = [...new Set(r.positions.map(p => ((p % 12) + 12) % 12))].sort((a, b) => a - b), key = P.join(',');
+    if (!groups.has(key)) {
+      let inside = 0; for (const p of P) inside += time[p];
+      inside /= total;
+      const covered = P.filter(p => time[p] / total >= o.minShare).length / P.length;
+      groups.set(key, { positions: P, ids: [], score: inside * covered, inside, covered,
+        missing: P.filter(p => time[p] / total < o.minShare), extra: used.filter(p => !P.includes(p)) });
+    }
+    groups.get(key).ids.push(r.id);
+  }
+  const matches = [...groups.values()].sort((a, b) => b.score - a.score || b.positions.length - a.positions.length).slice(0, o.top);
+  return { time, total, used, matches, tied: matches.length > 1 && matches[0].score - matches[1].score < o.tie };
+}

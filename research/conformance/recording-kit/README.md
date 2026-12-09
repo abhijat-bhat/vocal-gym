@@ -111,4 +111,4 @@ It lists each take as `ok`, `warn` or `FIX`, with what to fix, and ends with how
 - **First goal:** both ragas with 30 minutes of correct alapana and 5 minutes of labelled mistakes, every kind in section 3 at least twice, over at least two days, the checker clean.
 - **Full goal:** 45–60 minutes of alapana and 10 minutes of mistakes per raga, over three days or more, with the scale, composition, hard-but-correct and other-Sa takes.
 
-Then the pipeline teammate scores your takes (`evaluate_singer.py`) and sends you `flags.csv`, every moment the coach flagged. For each row, listen and fill in `verdict` (`right`, `wrong` or `unsure`) and, if useful, `comment`.
+Then your takes are scored (`evaluate_singer.py`) and sends you `flags.csv`, every moment the coach flagged. For each row, listen and fill in `verdict` (`right`, `wrong` or `unsure`) and, if useful, `comment`.

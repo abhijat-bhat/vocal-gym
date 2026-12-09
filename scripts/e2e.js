@@ -470,8 +470,13 @@ try {
     await until('/Listening/.test(document.getElementById("s-cap").textContent)', 'listening');
     await until('/M1, held/.test(document.getElementById("s-held").textContent)', 'the held M1 marked', 10000);
     await until('/concert singers/.test(document.getElementById("s-inton").textContent) && /middle half|than most/.test(document.getElementById("s-inton").textContent)', 'the held Sa set against where concert singers hold it', 10000);
-    await js('document.getElementById("s-go").click();');
+    await js('await new Promise(r => setTimeout(r, 3500)); document.getElementById("s-go").click();');
     await until('/Stopped/.test(document.getElementById("s-cap").textContent)', 'stopped');
+    // v0.12: the whole take is read back: its fit to the raga, the held M1 as a moment to hear again, the swaras' shares
+    await until('/% of your singing sits on .*kalyani/i.test(document.getElementById("s-rv-sum").textContent)', 'the take reviewed', 30000);
+    await until('/M1/.test(document.getElementById("s-rv-flags").textContent) && document.querySelector("#s-rv-flags [data-i]") && document.querySelectorAll("#s-rv-swaras .sing-bar-row.off").length >= 1', 'the held M1 listed, and marked outside the raga', 10000);
+    await js('document.querySelector("#s-rv-flags [data-i]").click();');
+    await until('document.querySelector("#s-rv-flags li[aria-current]")', 'a moment chosen to hear again');
   });
   await step('phrase review: hear a phrase, give a verdict, and a suggestion is read as the file reads it', async () => {
     await go('#/review/begada'); await until('document.querySelector(".rv-ph")', 'the phrases', 15000);

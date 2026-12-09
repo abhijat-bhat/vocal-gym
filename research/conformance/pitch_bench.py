@@ -74,14 +74,21 @@ def synth_clean(t, f0, tonic, n, seed, drone_db=-10.0):
     return (0.3 * x / np.max(np.abs(x))).astype(np.float32)
 
 
-def yin(x, sr=SR, hop=160, win=800, fmin=65.0, fmax=1100.0, threshold=0.12):
+YIN_CHUNK = 4000   # frames computed at once (about 0.3 GB at 24 kHz)
+
+
+def yin(x, sr=SR,hop=160, win=800, fmin=65.0, fmax=1100.0, threshold=0.12):
     """YIN (de Cheveigne and Kawahara 2002): cumulative mean normalised difference, absolute threshold,
     parabolic interpolation. The algorithm a dependency-free browser tracker would use, at a 10 ms hop."""
     max_lag, min_lag = int(sr / fmin), max(2, int(sr / fmax))
     n = 1 + (len(x) - win - max_lag) // hop
     if n <= 0:
         return np.zeros(0), np.zeros(0)
-    idx = np.arange(win + max_lag)[None, :] + hop * np.arange(n)[:, None]
+    if n > YIN_CHUNK:   # each frame stands alone, so long recordings go in blocks of frames: same output, bounded memory
+        f0 = np.concatenate([yin(x[k * hop:(k + min(YIN_CHUNK, n - k) - 1) * hop + win + max_lag], sr, hop, win, fmin, fmax, threshold)[1]
+                             for k in range(0, n, YIN_CHUNK)])
+        return (np.arange(n) * hop + win / 2) / sr, f0
+    idx =np.arange(win + max_lag)[None, :] + hop * np.arange(n)[:, None]
     fr = x[idx].astype(np.float64)
     fr -= fr[:, :win].mean(1, keepdims=True)
     L = 1 << int(np.ceil(np.log2(2 * (win + max_lag))))

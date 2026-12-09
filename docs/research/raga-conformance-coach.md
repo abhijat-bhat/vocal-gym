@@ -240,7 +240,7 @@ Compute is not the constraint. Pitch extraction is a one-off pass over the audio
 3. **The pitch trackers** (done, 3 December 2026; section 10.4), and **Sing and see** in the app with YIN and the held-note rule.
 4. **Beyond the named neighbour** (done, 3 December 2026; section 10.5): the "any other raga" flag tried and dropped; twenty mistake classes; the leave-one-raga-out test; all 40 ragas; the combined flag. The chosen model on all four folds, then trained on every window and saved with its thresholds, done 4 December 2026; also the stated Sa of the test audio checked, and a pretrained 150-raga classifier tried (section 10.7); and the whole chain run on real audio, with mistakes planted in it and thresholds recalibrated (section 10.8).
 5. **First batch of your recordings: Mayamalavagowla and Mohanam** (chosen 3 December 2026: Mayamalavagowla is where learners start and the only one of the four with no trustworthy test audio elsewhere, Saraga having none; Mohanam's varjya mistakes are the easiest to hear and label): the pitch trackers on your voice; the rules and the contrast model on your correct singing (false alarms) and your deliberate mistakes (detection).
-6. **Into the app** (the contrast model as ONNX), and a teacher's review of a sample of flags, which also gives a tolerance profile per teacher [P7]. The export and the engine's reading of the model are done (4 December 2026; section 10.10); running it in the app waits for milestone 5.
+6. **Into the app** (the contrast model as ONNX), and a teacher's review of a sample of flags, which also gives a tolerance profile per teacher [P7]. The export and the engine's reading of the model are done (4 December 2026; section 10.10). On 9 December 2026 the team decided, for the Phase 2 demonstration, to put the model in the app as an experimental phrase check after one recording session, without the second session or the mistake labels of milestone 5 (section 10.11). The teacher's review is not started.
 
 ---
 
@@ -592,6 +592,32 @@ So that the model can later run where the sound is, on the singer's device, its 
 The model is not run by the app. It waits for the singer's takes: calibration and fine-tuning on them, and a test on sessions it never saw (10.8). Running it in a browser would also add the app's first library (`onnxruntime-web`), a decision for the team. The legacy TorchScript exporter is used; PyTorch now prefers its newer exporter, which needs `onnxscript`.
 
 ---
+
+### 10.11 One singer's session, and the model in the app
+
+**The session.** On 9 December 2026 the singer recorded Mayamalavagowla to the protocol of section 8, on a phone voice recorder with the drone in earphones: the scale (5.0 minutes), an alapana (12.1 minutes), two compositions (Meru Samana, 1.5 minutes; Tulasi Dala, 1.3 minutes) and a take with deliberate mistakes. The drone app was set to C, but every take measured C# (138.9–142.5 Hz by `ingest_recordings.py`), so C# was used with each take's measured Sa. Tulasi Dala's Sa is marked suspect. The files were converted from m4a. They are not shared and not in git.
+
+**The correct takes, scored** (`evaluate_singer.py`, all four; RMVPE, with YIN in brackets; 15.8 (12.6) voiced minutes):
+
+| | False flags a minute |
+| --- | --- |
+| Held-note rule | 0.76 (0.87); 0.34 without the suspect Tulasi Dala take |
+| Turning-point rule | 0.38 (0.48) |
+| Model, at CompMusic's thresholds | 3.99 (4.29), mostly drift towards Kamavardhini |
+
+The held-note rule carries over to this singer about as it did to the clips of section 10.8. The model, as before, over-flags another voice.
+
+**Calibration.** Mayamalavagowla's thresholds were set on the YIN contours of these four takes (`--calibrate`, 2% of their windows): neighbour 3.99, mistake 4.33, with Kamavardhini (mela51) as the flag neighbour (`out/calib_day1_yin.json`). The rate on those same takes, 1.9% of 833 windows, is in sample: it shows only that the thresholds were applied as set. **The second session and the mistake labels were left out by the team's decision** (9 December 2026, for the demonstration), so there is no held-out measure of the calibrated model's false flags or of what it catches on this singer.
+
+**The model in the app.** `export_onnx.py --js` folds each batch-norm into its convolution (the folded network within 7.9e-6 of PyTorch in numpy) and writes the weights, thresholds and classes as JSON (`app/models/raga-coach.json`, 461 KB). `runModel` in `src/engine/conformance-model.js` runs it in plain JavaScript, within 1e-3 of PyTorch's log-probabilities on the fixture and giving the same flags, at about 45 ms a window. The turning-point rule (`turningPoints`, `turnFlags`) is ported too, and its output on the fixture equals the research code's. Sing and see reviews each take, or a recording opened from the device, in a worker: held notes, turns (Mayamalavagowla only), the phrase check (on by default, labelled experimental), the share of the singing on the raga's swaras (frames within 35 cents of a position), and the ragas whose swaras fit best (`matchRagas`; Mayamalavagowla and the ragas that share its swaras cannot be told apart by swaras alone, and the page says so).
+
+**In the app, on this session** (headless Chrome, YIN):
+- the Meru Samana take: 96% on the raga's swaras and no flags (it was among the calibration takes, so this is not independent);
+- the mistakes take (10.3 minutes, not used for calibration): 95% on the raga's swaras; 11 held notes outside the raga (M2, D2, N2, G2), 1 M2 touched in passing, 11 phrases flagged (Kamavardhini, G2, M2), the phrase flags often at the same moments as the rules'. Read in about 64 s on a laptop. Without labels, how many of these are the planted mistakes is not measured.
+
+**Turns are counted once.** The research `turning_points` can report one turn once for each extreme it passes, so the turn false-flag rates of section 10.9 and above overcount somewhat. The app merges overlapping flags of the same kind (`mergeFlags`); the research rates were not recomputed.
+
+**What is still owed:** a second session to measure the calibrated model on takes it never saw, the mistake labels to measure what it catches, and fine-tuning on the singer's takes (milestone 5).
 
 ## 11. Risks and open questions
 

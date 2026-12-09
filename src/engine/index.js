@@ -24,7 +24,7 @@ export { getProfile, setProfiles, getSource } from './profiles.js';
 export { kolam, dotRows, lineAt } from './kolam.js';
 export { PROBE, PROBE_SECONDS, SARALI_1, FORM, FORM_SCALE, voiceFrames, measureStep, summariseProbe, baseline } from './voice-check.js';
 export { PITCH_DEFAULTS, HELD_DEFAULTS, POSITION_NAMES, trackPitch, PitchFollower, toCents, medianSmooth, heldNotes, positionOf, readHeld, ragaPositions } from './pitch-track.js';
-export { MODEL_INPUT, gridContour, octaveShift, windowStarts, posInput, modelInput, readModel } from './conformance-model.js';
+export { MODEL_INPUT, gridContour, octaveShift, windowStarts, posInput, modelInput, readModel, TURN_DEFAULTS, turningPoints, turnFlags, mergeFlags, loadModel, runModel, swaraTime, contourTime, fitShare, matchRagas } from './conformance-model.js';
 export { renderGamaka, buildContour, GAMAKA_CONSTANTS, gamakaExpression, syllableOf } from './gamaka/index.js';
 export { SOLLU, ALIAS, norm, KNOWN, HEAVY, CADENCE, LIB, idiomatic, splitCompound } from './sollu.js';
 export { TEER, yatiBlocks, jathi } from './jathi/generator.js';
