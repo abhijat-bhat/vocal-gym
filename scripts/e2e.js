@@ -428,6 +428,24 @@ try {
     await click('#rp-tr .play'); await until('!document.querySelector("#rp-tr .play[data-playing]")', 'the loop to stop');
   });
 
+  await step('chords for an accompanist: only the raga’s, above the swaras, renamed when Sa changes', async () => {
+    await go('#/repertoire/2023-12-adikondar-mayamalavagowlam-adi');
+    await until('document.querySelector(".rp-line .rp-sw i") && document.getElementById("rp-chords")', 'the composition', 10000);
+    const setSa = i => js('const s = document.querySelector("#rp-tr .t-sa"); s.value = "' + i + '"; s.dispatchEvent(new Event("change", { bubbles: true }));');
+    await setSa(0);
+    await click('#rp-chords');
+    await until('document.querySelectorAll(".rp-ch[data-sec]").length > 20 && document.querySelector(".rp-ch[data-sec]").textContent === "Csus4" && /D♭ · E/.test(document.getElementById("rp-chordset").textContent)', 'the chords in C, and the raga’s own');
+    if (await js('return Array.from(document.querySelectorAll(".rp-ch[data-sec]")).some(e => /^(G|Dm|Am|F)$/.test(e.textContent));')) throw new Error('a chord outside Mayamalavagowla');
+    await setSa(2);
+    await until('document.querySelector(".rp-ch[data-sec]").textContent === "Dsus4" && /E♭ · F♯/.test(document.getElementById("rp-chordset").textContent)', 'the chords in D, spelled by their swaras');
+    const many = await js('return document.querySelectorAll(".rp-ch[data-sec]").length;');
+    await click('#rp-chper [data-v="cycle"]');
+    await until('document.querySelectorAll(".rp-ch[data-sec]").length < ' + many + ' && document.querySelector(".rp-ch[data-sec]").textContent.startsWith("D")', 'fewer changes, one a cycle');
+    await setSa(0);
+    await click('#rp-chords');
+    await until('!document.querySelector(".rp-ch")', 'the chords hidden again');
+  });
+
   await step('a lesson from a book: its source, why this notation was chosen, and a post that gave way', async () => {
     await go('#/repertoire/lesson-gurukulam-vani-veena-pustaka-pani-hindolam');
     await until('document.querySelector(".rp-line .rp-sw i") && /Geetham notes/.test(document.querySelector(".rp-head").textContent)', 'a new lesson, with its source', 10000);
