@@ -800,6 +800,7 @@ var VGEngine = (() => {
     PDF_FAM: () => PDF_FAM,
     PDF_JATI: () => PDF_JATI,
     PITCH_DEFAULTS: () => PITCH_DEFAULTS,
+    PITCH_STRICT: () => PITCH_STRICT,
     POSITION_NAMES: () => POSITION_NAMES,
     PROBE: () => PROBE,
     PROBE_SECONDS: () => PROBE_SECONDS,
@@ -7317,7 +7318,8 @@ var VGEngine = (() => {
   }
 
   // src/engine/pitch-track.js
-  var PITCH_DEFAULTS = Object.freeze({ hop: 0.01, win: 0.05, fmin: 65, fmax: 1100, threshold: 0.12, targetRate: 24e3 });
+  var PITCH_DEFAULTS = Object.freeze({ hop: 0.01, win: 0.03, fmin: 65, fmax: 1100, threshold: 0.12, lenient: 0.3, bridgeTol: 60, bridgeJump: 200, bridgeReach: 0.15, targetRate: 24e3 });
+  var PITCH_STRICT = Object.freeze({ win: 0.05, lenient: 0 });
   var HELD_DEFAULTS = Object.freeze({ tol: 30, minDur: 0.08, minHold: 0.15, margin: 35, sustainMargin: 50, smooth: 5 });
   var POSITION_NAMES = Object.freeze(["S", "R1", "R2", "G2", "G3", "M1", "M2", "P", "D1", "D2", "N2", "N3"]);
   function factorFor(rate, target) {
@@ -7333,7 +7335,15 @@ var VGEngine = (() => {
     }
     return y;
   }
-  function yinFrame(x, start, win, minLag, maxLag, threshold, sr, d, cm) {
+  function refine(cm, t, maxLag, sr) {
+    let tt = t;
+    if (t >= 1 && t < maxLag) {
+      const a = cm[t - 1], b = cm[t], c = cm[t + 1], den = a - 2 * b + c;
+      if (Math.abs(den) > 1e-12) tt = t + 0.5 * (a - c) / den;
+    }
+    return sr / tt;
+  }
+  function yinFrame(x, start, win, minLag, maxLag, threshold, lenient, sr, d, cm) {
     d[0] = 0;
     cm[0] = 1;
     let run = 0;
@@ -7347,26 +7357,51 @@ var VGEngine = (() => {
       run += s;
       cm[tau] = run > 0 ? s * tau / run : 1;
     }
-    let t = -1;
-    for (let tau = minLag; tau < maxLag; tau++) {
-      if (cm[tau] < threshold) {
+    const first = (th) => {
+      for (let tau = minLag; tau < maxLag; tau++) if (cm[tau] < th) {
         while (tau + 1 < maxLag && cm[tau + 1] < cm[tau]) tau++;
-        t = tau;
-        break;
+        return tau;
       }
-    }
+      return -1;
+    };
+    let t = first(threshold), loose = 0;
     const voiced = t >= 0;
-    if (!voiced) {
+    if (voiced) loose = refine(cm, t, maxLag, sr);
+    else {
+      if (lenient > threshold) {
+        const u = first(lenient);
+        if (u >= 0) loose = refine(cm, u, maxLag, sr);
+      }
       t = minLag;
       for (let tau = minLag; tau < maxLag; tau++) if (cm[tau] < cm[t]) t = tau;
     }
-    let tt = t;
-    if (t >= 1 && t < maxLag) {
-      const a = cm[t - 1], b = cm[t], c = cm[t + 1], den = a - 2 * b + c;
-      if (Math.abs(den) > 1e-12) tt = t + 0.5 * (a - c) / den;
-    }
-    return { hz: sr / tt, clarity: Math.max(0, 1 - cm[t]), voiced };
+    return { hz: voiced ? loose : refine(cm, t, maxLag, sr), clarity: Math.max(0, 1 - cm[t]), voiced, loose };
   }
+  var Bridge = class {
+    constructor(o, hopSeconds) {
+      this.on = o.lenient > o.threshold;
+      this.tol = o.bridgeTol;
+      this.jump = o.bridgeJump;
+      this.size = Math.max(1, Math.round(o.bridgeReach / hopSeconds));
+      this.past = [];
+      this.prev = 0;
+    }
+    step(f) {
+      let out = f.voiced ? f.hz : 0;
+      if (!out && this.on && f.loose > 0) {
+        const v = this.past.filter((h) => h > 0);
+        if (v.length >= 3) {
+          v.sort((a, b) => a - b);
+          const med = v[v.length >> 1], ref = this.prev > 0 ? this.prev : med;
+          if (Math.abs(1200 * Math.log2(f.loose / ref)) <= this.tol || Math.abs(1200 * Math.log2(f.loose / med)) <= this.jump) out = f.loose;
+        }
+      }
+      this.past.push(f.voiced ? f.hz : 0);
+      if (this.past.length > this.size) this.past.shift();
+      this.prev = out;
+      return out;
+    }
+  };
   function setup(sampleRate, opts) {
     const o = { ...PITCH_DEFAULTS, ...opts || {} };
     const k = factorFor(sampleRate, o.targetRate), sr = sampleRate / k;
@@ -7378,10 +7413,11 @@ var VGEngine = (() => {
     const s = setup(sampleRate, opts), x = decimate2(samples, s.k);
     const n = Math.max(0, 1 + Math.floor((x.length - s.win - s.maxLag) / s.hop));
     const times = new Float64Array(n), hz = new Float64Array(n), clarity = new Float64Array(n);
+    const br = new Bridge(s.o, s.hop / s.sr);
     for (let i = 0; i < n; i++) {
-      const f = yinFrame(x, i * s.hop, s.win, s.minLag, s.maxLag, s.o.threshold, s.sr, s.d, s.cm);
+      const f = yinFrame(x, i * s.hop, s.win, s.minLag, s.maxLag, s.o.threshold, s.o.lenient, s.sr, s.d, s.cm);
       times[i] = (i * s.hop + s.win / 2) / s.sr;
-      hz[i] = f.voiced ? f.hz : 0;
+      hz[i] = br.step(f);
       clarity[i] = f.clarity;
     }
     return { hop: s.hop / s.sr, times, hz, clarity };
@@ -7393,6 +7429,7 @@ var VGEngine = (() => {
       this.carry = new Float32Array(0);
       this.frame = 0;
       this.dropped = 0;
+      this.bridge = new Bridge(this.s.o, this.s.hop / this.s.sr);
     }
     push(chunk) {
       const s = this.s;
@@ -7408,8 +7445,8 @@ var VGEngine = (() => {
       const out = [];
       let start = 0;
       while (start + s.win + s.maxLag <= buf.length) {
-        const f = yinFrame(buf, start, s.win, s.minLag, s.maxLag, s.o.threshold, s.sr, s.d, s.cm);
-        out.push({ t: (this.dropped + start + s.win / 2) / s.sr, hz: f.voiced ? f.hz : 0, clarity: f.clarity });
+        const f = yinFrame(buf, start, s.win, s.minLag, s.maxLag, s.o.threshold, s.o.lenient, s.sr, s.d, s.cm);
+        out.push({ t: (this.dropped + start + s.win / 2) / s.sr, hz: this.bridge.step(f), clarity: f.clarity });
         start += s.hop;
       }
       this.buf = buf.slice(start);

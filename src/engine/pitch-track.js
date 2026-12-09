@@ -1,15 +1,22 @@
 /* Pitch following and held-note reading, for the raga conformance coach (docs/research/raga-conformance-coach.md).
 
-   trackPitch / PitchFollower: YIN (de Cheveigné and Kawahara 2002) on audio decimated to about 24 kHz, in 50 ms windows every
+   trackPitch / PitchFollower: YIN (de Cheveigné and Kawahara 2002) on audio decimated to about 24 kHz, in 30 ms windows every
    10 ms, with parabolic interpolation. Benchmarked against neural trackers on Carnatic singing in
    research/conformance/pitch_bench.py; the same algorithm runs there in numpy.
+   The bridge: a frame YIN's strict threshold (0.12) leaves unvoiced is read at a lenient one (0.30) and kept when it
+   continues the line: within 60 cents of the frame before, or within 200 cents of the median of the strictly voiced frames of
+   the last 0.15 s (three or more). It looks only backwards, so the live follower and the whole-take tracker stay equal. In fast
+   movement the strict threshold dropped about half the frames a singer was voicing, and the line broke into pieces;
+   section 10.14 of the research document measures both. { win: 0.05, lenient: 0 } (PITCH_STRICT) gives the tracker before it.
    toCents, heldNotes, readHeld: the contour in cents above the singer's Sa, its constant-pitch notes (within 30 cents of their
    running mean for at least 80 ms), and the held-note rule measured on the CompMusic recordings: a note held 0.15 s or more
    within 35 cents of a position the raga does not use is flagged; one between two positions is only marked as between.
 
    Browser-safe and dependency-free; the same input gives the same output. */
 
-export const PITCH_DEFAULTS = Object.freeze({ hop: 0.01, win: 0.05, fmin: 65, fmax: 1100, threshold: 0.12, targetRate: 24000 });
+export const PITCH_DEFAULTS = Object.freeze({ hop: 0.01, win: 0.03, fmin: 65, fmax: 1100, threshold: 0.12, lenient: 0.30, bridgeTol: 60, bridgeJump: 200, bridgeReach: 0.15, targetRate: 24000 });
+/* The tracker before the bridge (50 ms windows, the strict threshold alone), for comparison and for results measured with it. */
+export const PITCH_STRICT = Object.freeze({ win: 0.05, lenient: 0 });
 export const HELD_DEFAULTS = Object.freeze({ tol: 30, minDur: 0.08, minHold: 0.15, margin: 35, sustainMargin: 50, smooth: 5 });
 export const POSITION_NAMES = Object.freeze(['S', 'R1', 'R2', 'G2', 'G3', 'M1', 'M2', 'P', 'D1', 'D2', 'N2', 'N3']);
 
@@ -23,8 +30,19 @@ function decimate(x, k) {
   return y;
 }
 
-/* One YIN frame at `start`: { hz, clarity, voiced }. hz is the best period's frequency even when unvoiced. */
-function yinFrame(x, start, win, minLag, maxLag, threshold, sr, d, cm) {
+/* The frequency of lag t, refined by a parabola through its neighbours. */
+function refine(cm, t, maxLag, sr) {
+  let tt = t;
+  if (t >= 1 && t < maxLag) {
+    const a = cm[t - 1], b = cm[t], c = cm[t + 1], den = a - 2 * b + c;
+    if (Math.abs(den) > 1e-12) tt = t + 0.5 * (a - c) / den;
+  }
+  return sr / tt;
+}
+
+/* One YIN frame at `start`: { hz, clarity, voiced, loose }. hz is the best period's frequency even when unvoiced; loose is
+   the frequency at the lenient threshold (the strict one's when voiced; 0 when no dip reaches it, or lenient is off). */
+function yinFrame(x, start, win, minLag, maxLag, threshold, lenient, sr, d, cm) {
   d[0] = 0; cm[0] = 1;
   let run = 0;
   for (let tau = 1; tau <= maxLag; tau++) {
@@ -33,18 +51,44 @@ function yinFrame(x, start, win, minLag, maxLag, threshold, sr, d, cm) {
     d[tau] = s; run += s;
     cm[tau] = run > 0 ? s * tau / run : 1;
   }
-  let t = -1;
-  for (let tau = minLag; tau < maxLag; tau++) {
-    if (cm[tau] < threshold) { while (tau + 1 < maxLag && cm[tau + 1] < cm[tau]) tau++; t = tau; break; }
-  }
+  const first = th => {
+    for (let tau = minLag; tau < maxLag; tau++) if (cm[tau] < th) { while (tau + 1 < maxLag && cm[tau + 1] < cm[tau]) tau++; return tau; }
+    return -1;
+  };
+  let t = first(threshold), loose = 0;
   const voiced = t >= 0;
-  if (!voiced) { t = minLag; for (let tau = minLag; tau < maxLag; tau++) if (cm[tau] < cm[t]) t = tau; }
-  let tt = t;
-  if (t >= 1 && t < maxLag) {
-    const a = cm[t - 1], b = cm[t], c = cm[t + 1], den = a - 2 * b + c;
-    if (Math.abs(den) > 1e-12) tt = t + 0.5 * (a - c) / den;
+  if (voiced) loose = refine(cm, t, maxLag, sr);
+  else {
+    if (lenient > threshold) { const u = first(lenient); if (u >= 0) loose = refine(cm, u, maxLag, sr); }
+    t = minLag; for (let tau = minLag; tau < maxLag; tau++) if (cm[tau] < cm[t]) t = tau;
   }
-  return { hz: sr / tt, clarity: Math.max(0, 1 - cm[t]), voiced };
+  return { hz: voiced ? loose : refine(cm, t, maxLag, sr), clarity: Math.max(0, 1 - cm[t]), voiced, loose };
+}
+
+/* The bridge: the frame's pitch, or 0. Strictly voiced frames pass; a lenient reading is kept only when it continues the
+   line (see the header). State: the strict readings of the last bridgeReach seconds, and the last frame given. */
+class Bridge {
+  constructor(o, hopSeconds) {
+    this.on = o.lenient > o.threshold;
+    this.tol = o.bridgeTol; this.jump = o.bridgeJump;
+    this.size = Math.max(1, Math.round(o.bridgeReach / hopSeconds));
+    this.past = []; this.prev = 0;
+  }
+  step(f) {
+    let out = f.voiced ? f.hz : 0;
+    if (!out && this.on && f.loose > 0) {
+      const v = this.past.filter(h => h > 0);
+      if (v.length >= 3) {
+        v.sort((a, b) => a - b);
+        const med = v[v.length >> 1], ref = this.prev > 0 ? this.prev : med;
+        if (Math.abs(1200 * Math.log2(f.loose / ref)) <= this.tol || Math.abs(1200 * Math.log2(f.loose / med)) <= this.jump) out = f.loose;
+      }
+    }
+    this.past.push(f.voiced ? f.hz : 0);
+    if (this.past.length > this.size) this.past.shift();
+    this.prev = out;
+    return out;
+  }
 }
 
 function setup(sampleRate, opts) {
@@ -60,10 +104,11 @@ export function trackPitch(samples, sampleRate, opts) {
   const s = setup(sampleRate, opts), x = decimate(samples, s.k);
   const n = Math.max(0, 1 + Math.floor((x.length - s.win - s.maxLag) / s.hop));
   const times = new Float64Array(n), hz = new Float64Array(n), clarity = new Float64Array(n);
+  const br = new Bridge(s.o, s.hop / s.sr);
   for (let i = 0; i < n; i++) {
-    const f = yinFrame(x, i * s.hop, s.win, s.minLag, s.maxLag, s.o.threshold, s.sr, s.d, s.cm);
+    const f = yinFrame(x, i * s.hop, s.win, s.minLag, s.maxLag, s.o.threshold, s.o.lenient, s.sr, s.d, s.cm);
     times[i] = (i * s.hop + s.win / 2) / s.sr;
-    hz[i] = f.voiced ? f.hz : 0;
+    hz[i] = br.step(f);
     clarity[i] = f.clarity;
   }
   return { hop: s.hop / s.sr, times, hz, clarity };
@@ -75,6 +120,7 @@ export class PitchFollower {
     this.s = setup(sampleRate, opts);
     this.buf = new Float32Array(0); this.carry = new Float32Array(0);
     this.frame = 0; this.dropped = 0;
+    this.bridge = new Bridge(this.s.o, this.s.hop / this.s.sr);
   }
   push(chunk) {
     const s = this.s;
@@ -88,8 +134,8 @@ export class PitchFollower {
     const out = [];
     let start = 0;
     while (start + s.win + s.maxLag <= buf.length) {
-      const f = yinFrame(buf, start, s.win, s.minLag, s.maxLag, s.o.threshold, s.sr, s.d, s.cm);
-      out.push({ t: ((this.dropped + start) + s.win / 2) / s.sr, hz: f.voiced ? f.hz : 0, clarity: f.clarity });
+      const f = yinFrame(buf, start, s.win, s.minLag, s.maxLag, s.o.threshold, s.o.lenient, s.sr, s.d, s.cm);
+      out.push({ t: ((this.dropped + start) + s.win / 2) / s.sr, hz: this.bridge.step(f), clarity: f.clarity });
       start += s.hop;
     }
     this.buf = buf.slice(start);

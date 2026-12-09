@@ -13,7 +13,7 @@ Written 3 December 2026. The set first had Dheerasankarabharanam and Kamavardhin
 3. **No dataset has labelled raga mistakes in these four ragas.** The only public mistake-labelled singing set (M3, [P7]) is Hindustani-style beginner imitation, not alapana. But most hard errors sound like a neighbouring raga, and the data has professionals singing those neighbours. So the model learns from **correct singing of the chosen raga and its neighbours**, with synthetic edits only for the gaps, and **you sing a small set of deliberate mistakes only to test it** (section 7.0).
 4. **Correct professional singing is available, and openly licensed.** The CompMusic Raga Recognition dataset has **12 concert recordings in each of the four ragas**, and 12 in each of their allied ragas, with pitch contours and tonic, under CC BY 4.0 (checked in its own files, section 5.1). That is 48 recordings, about 12 hours of voiced pitch, without needing the restricted audio.
 5. **The four ragas cover every swara variant a beginner confuses.** Mohanam's five swaras are all in Kalyani (Kalyani adds M2 and N3); Kharaharapriya and Kalyani differ in G, M and N; Mayamalavagowla differs from Kalyani in R, M and D and from Kharaharapriya in R, G, D and N. Each of the four also has a contrast raga in the data one swara away: Mayamalavagowla–Kamavardhini (M), Kalyani–Sankarabharanam (M), Kharaharapriya–Harikambhoji (G). Most hard errors are a swara one semitone from where the raga places it, or a varjya swara in Mohanam.
-6. **Recommended system (section 7.1), as tested (section 10):** pitch in cents above Sa, then two views of the contour. Held notes are read as swaras and checked by rules from `data/raga-profiles.json` and each raga's measured intonation (built; it flags professionals 0.1–0.3 times a minute). Everything in movement is judged, without transcribing it, by a raga contrast model that flags a moment when a neighbouring raga explains it better than the chosen one, and names that raga: a small temporal CNN trained on correct singing of all 40 CompMusic ragas plus twenty synthetic single-swara mistakes, read through one combined flag: drift into a known neighbouring raga, or a wrong swara, which it names (section 10.5). At 2% false flags, across all four folds, it catches 32–53% of drift into each raga's closest neighbour and 12–74% of wrong swaras sung in movement. A drift unlike anything it was trained on is not caught, so every likely mistake has to be in its training. On real audio of other singers (section 10.8) the held-note rule carries over (on Mayamalavagowla, 0.1–0.2 false flags a minute and 62–90% of held wrong swaras caught), but the model does not yet: it over-flags at CompMusic's thresholds and adds little to the rule at thresholds set on other singing (10–24 points on a few kinds of mistake, section 10.9), so it needs the singer's own correct takes before it can reach the app. The pretrained RISE encoder was tried and dropped. In the app, the pitch tracker is YIN, dependency-free, as accurate as the neural trackers on held notes when the drone is in earphones; RMVPE is used for research. Everything trains on a laptop CPU; no GPU is needed for the chosen models.
+6. **Recommended system (section 7.1), as tested (section 10):** pitch in cents above Sa, then two views of the contour. Held notes are read as swaras and checked by rules from `data/raga-profiles.json` and each raga's measured intonation (built; it flags professionals 0.1–0.3 times a minute). Everything in movement is judged, without transcribing it, by a raga contrast model that flags a moment when a neighbouring raga explains it better than the chosen one, and names that raga: a small temporal CNN trained on correct singing of all 40 CompMusic ragas plus twenty synthetic single-swara mistakes, read through one combined flag: drift into a known neighbouring raga, or a wrong swara, which it names (section 10.5). At 2% false flags, across all four folds, it catches 32–53% of drift into each raga's closest neighbour and 12–74% of wrong swaras sung in movement. A drift unlike anything it was trained on is not caught, so every likely mistake has to be in its training. On real audio of other singers (section 10.8) the held-note rule carries over (on Mayamalavagowla, 0.1–0.2 false flags a minute and 62–90% of held wrong swaras caught), but the model does not yet: it over-flags at CompMusic's thresholds and adds little to the rule at thresholds set on other singing (10–24 points on a few kinds of mistake, section 10.9), so it needs the singer's own correct takes before it can reach the app. The pretrained RISE encoder was tried and dropped. In the app, the pitch tracker is YIN, dependency-free, as accurate as the neural trackers on held notes when the drone is in earphones, with a bridge that keeps the fast movement its strict threshold dropped (section 10.14); RMVPE is used for research. Everything trains on a laptop CPU; no GPU is needed for the chosen models.
 7. **Your recordings are needed**, mainly for (a) your correct singing, so your own gamakas are not flagged, (b) the pitch-tracker benchmark on your voice, and (c) a small test set of real mistakes. The recording protocol is in section 8.
 
 ---
@@ -130,6 +130,12 @@ The CompMusic set also holds **contrast and allied ragas**, each with 12 recordi
 
 An alapana has no reference performance. The coach therefore needs a model of the raga in place of a teacher's take, which is where sections 6.2 and 6.3 come in. Reddy and Rao (2017) score sargam against ideal note ratios, notes only, with no raga grammar [P8].
 
+Three more studies of singers' errors (added 9 December 2026):
+
+- **Kurdish maqam** (2026): a closely comparable task outside India. Errors are detected without a reference in a modal tradition, over 50 songs from 13 vocalists, with 221 annotated error spans: 150 fine pitch, 46 rhythm and 25 modal drift [P35]. A CNN-BiLSTM with attention reaches a validation macro-F1 of only 0.468, and the authors say drift errors still need a human. Their "modal drift" is the nearest thing in the literature to a swara foreign to the raga, and the low score shows how hard the task is with little data.
+- **Ornamentation against a model rendition** (Gupta and Rao 2012): pitch-contour features compare a learner's ornaments with a reference, validated against experts' ratings [P40]. Like [P7], it needs a reference performance.
+- **A visual pitch meter in Carnatic lessons** (Scientific Reports, 2025): a classroom study measuring deviation in Hz against a set tolerance [P41]. Learners reported their own ways of correcting themselves, such as humming the reference pitch before singing. This is a model for the user study the coach will eventually need; it is not a detector of wrong swaras.
+
 ### 6.2 Modelling what is outside a raga
 
 - **Raga verification** (Dutta, Sekhar and Murthy 2015): "is this raga X?" against a cohort of similar ragas, with about 12% error over 17 ragas [P16]. This is the right framing for drift: compare the chosen raga with its allied cohort.
@@ -143,6 +149,18 @@ Combining those ideas gives the drift detector. Over a window of 3 to 5 seconds,
 ### 6.4 Transcription into swaras
 
 Stationary-point and constant-pitch segmentation [P13][P14]; an HMM of attack, sustain and decay identifying gamakas at 75.9% [P19]; deep clustering of svara forms and coarticulation [P15]; and a 2025 dynamic-programming framework for contour segmentation and note labels (ALPACA, MIT) [P20]. The coach needs only a coarse version: held segments with a cents value, and gamaka segments with their range.
+
+### 6.5 Synthetic mistakes, and the objection to them
+
+Section 7.0 already takes from [P22] that synthetic mistakes help but do not replace real ones. Two more papers bear on it (added 9 December 2026):
+
+- **Simulating piano mistakes** (Morsi et al., SMC 2024): a taxonomy of beginner and intermediate mistakes applied to mistake-free MIDI performances, with a listening test by three teachers to check the simulated mistakes sound real [P36]. The same check would suit the planted mistakes of section 10.12: let a teacher judge whether they sound like a learner's.
+- **LadderSym** (2025) argues that relying on synthetic or scripted mistakes for evaluation does not capture real performances, and builds a benchmark of real beginners [P37]. A reviewer will make the same point about the contrast model, whose mistake classes and catch rates (sections 10.5 and 10.12) are all on synthetic mistakes. The answer is the one section 8 already gives: a learner's real recordings, and, as a first step, scoring M3 [D7], expecting a mismatch because most of its mistakes concern intonation or timing rather than a foreign swara.
+
+### 6.6 Raga recognition, for comparison
+
+- **DeepSRGM**: an LSTM with attention over pitch sequences, 88.1% on the 40-raga CompMusic Carnatic set and 97.1% on a 10-raga subset [P38]. The contrast model names the raga of 92% of recordings among 40 (section 10.5), but the protocols differ (whole recordings scored by a model that never heard them, combined over windows), so the two numbers must not be set side by side without saying so.
+- **A theory-driven raga recognition** (November 2026): descriptors defined from theory, combined in one score, against learned representations; Hindustani, and so far tested on Yaman only [P39]. It is the opposite design choice from the contrast model's, and worth citing as such.
 
 ---
 
@@ -439,6 +457,7 @@ Saraga-Carnatic-Melody-Synth [D2], 60 excerpts of 30 s from its five test artist
 
 - **With the drone in earphones, YIN is as good as the neural trackers on held notes**, which are what the rules judge: median error 1.7 cents and none beyond the 35-cent margin. It follows fast gamaka less closely (12 cents against RMVPE's 2.6), which matters only for the learned model.
 - **With the drone in the microphone, YIN fails**: a fifth of held notes are off by more than 35 cents, and 4.6% of all frames by an octave. A tracker that assumes one periodic source cannot ignore a tanpura 10 dB down.
+- **Measured again with the bridge (section 10.14).** The table above is the tracker before it: 50 ms windows and the strict threshold alone, which kept only 65% of the voiced frames in the solo condition (a measure not shown here until then). With 30 ms windows and the bridge: 88%, within 25 cents 93.1%, gamaka median error 8.1 cents, and held notes as before.
 - **So the app keeps YIN, dependency-free, and asks for earphones**; Sing and see says so and labels its drone switch "Drone, in earphones". If singing without earphones must be supported, SwiftF0 (MIT, a 135 KB ONNX model, the fastest here) is the replacement, at the cost of the app's first library (onnxruntime-web).
 - **For research, and for your recordings, RMVPE**: the most accurate in every condition, including over accompaniment.
 
@@ -607,7 +626,7 @@ The model is not run by the app. It waits for the singer's takes: calibration an
 
 The held-note rule carries over to this singer about as it did to the clips of section 10.8. The model, as before, over-flags another voice.
 
-**Calibration.** Mayamalavagowla's thresholds were set on the YIN contours of these four takes (`--calibrate`, 2% of their windows): neighbour 3.99, mistake 4.33, with Kamavardhini (mela51) as the flag neighbour (`out/calib_day1_yin.json`). The rate on those same takes, 1.9% of 833 windows, is in sample: it shows only that the thresholds were applied as set. **The second session and the mistake labels were left out by the team's decision** (9 December 2026, for the demonstration), so there is no held-out measure of the calibrated model's false flags or of what it catches on this singer.
+**Calibration.** Mayamalavagowla's thresholds were set on the YIN contours of these four takes (`--calibrate`, 2% of their windows): neighbour 3.99, mistake 4.33, with Kamavardhini (mela51) as the flag neighbour (`out/calib_day1_yin.json`). Since the bridge (section 10.14) they are set again on the new tracker's contours of the same takes: neighbour 6.14, mistake 4.63, on 1013 windows; the first ones are kept as `out/calib_day1_yin_before-bridge.json`. The rate on those same takes, 1.9% of 833 windows, is in sample: it shows only that the thresholds were applied as set. **The second session and the mistake labels were left out by the team's decision** (9 December 2026, for the demonstration), so there is no held-out measure of the calibrated model's false flags or of what it catches on this singer.
 
 **The model in the app.** `export_onnx.py --js` folds each batch-norm into its convolution (the folded network within 7.9e-6 of PyTorch in numpy) and writes the weights, thresholds and classes as JSON (`app/models/raga-coach.json`, 461 KB). `runModel` in `src/engine/conformance-model.js` runs it in plain JavaScript, within 1e-3 of PyTorch's log-probabilities on the fixture and giving the same flags, at about 45 ms a window. The turning-point rule (`turningPoints`, `turnFlags`) is ported too, and its output on the fixture equals the research code's. Sing and see reviews each take, or a recording opened from the device, in a worker: held notes, turns (Mayamalavagowla only), the phrase check (labelled experimental, and off by default since the catch rate of section 10.12), the share of the singing on the raga's swaras (frames within 35 cents of a position), and the ragas whose swaras fit best (`matchRagas`; Mayamalavagowla and the ragas that share its swaras cannot be told apart by swaras alone, and the page says so).
 
@@ -661,17 +680,18 @@ The session of section 10.11 has no mistake labels, so wrong swaras were planted
 
 ### 10.13 A sustained wrong swara, with vibrato: sustained notes
 
-The held-note rule reads constant-pitch notes: the pitch within 30 cents of its running mean for at least 80 ms. A voice that holds a swara with a vibrato wider than about ±30 cents breaks into pieces too short to judge. A stress test, a synthetic voice holding each of the 11 positions above Sa for 0.5, 1 and 2 s, low and high voices and three octaves, read through the app's whole-take and live paths, showed it (9 December 2026, `tmp`-only harness; 34 holds a condition):
+The held-note rule reads constant-pitch notes: the pitch within 30 cents of its running mean for at least 80 ms. A voice that holds a swara with a vibrato wider than about ±30 cents breaks into pieces too short to judge. A stress test, a synthetic voice holding each of the 11 positions above Sa for 0.5, 1 and 2 s, low and high voices and three octaves, read through the app's whole-take and live paths, showed it (9 December 2026, `tmp`-only harness; 34 holds a condition and length). The 0.5 s row was first reported as caught: that run used a 0.25 s sustained run, and with the 0.4 s run that was kept (below), a sustain of about 0.6 s or more is found, so 0.5 s holds with wide vibrato are not. Rerunning the harness on the committed engine (10 December) confirmed it:
 
 | Sustained wrong swara | Held notes alone | Held and sustained notes |
 | --- | --- | --- |
 | Steady, 20–30 cents off, drifting, gliding in, with breaths, 10 dB noise | 100% | 100% |
 | Vibrato ±25 cents | 100% | 100% |
-| Vibrato ±45 or ±70 cents, also with noise, drift or breaths | **0%** | 100% |
+| Vibrato ±45 or ±70 cents, also with noise, drift or breaths, held 1 or 2 s | **0%** | 100% |
+| The same, held 0.5 s | 0% | **0%** |
 | A kampita ±100 or ±150 cents, even or lopsided (not a wrong swara) | 0% | 0% |
 | A repeated sweep (not a wrong swara) | 0% | 0% |
 
-**Sustained notes** (`sustainedNotes` in `src/engine/pitch-track.js`, `contour.sustained_segments`, equal on a shared fixture). The contour is averaged over 0.2 s, which cancels a 4.5–7 Hz vibrato to within a few cents and bridges dropouts where 70% of the window is voiced. Its constant-pitch runs (25 cents) of 0.4 s or more, a note of about 0.6 s, are kept when the voice itself stays within 70 cents of their middle for 90% of frames and swings evenly about it (mean and median within 15 cents). The spread separates vibrato from a kampita: at 80 cents, a ±100-cent kampita was read as a note 35–53% of the time (the tracker's 50 ms window and the smoothing shave about a fifth off its swing); at 70, never, while ±70-cent vibrato is still always found. A swing of ±100 cents cannot be told from a kampita by its pitch, and is not read. `holdNotes` joins held and sustained notes: a held note on the same position that the rule reads alike is absorbed into the sustained note, and every other is kept, so merging never takes a flag away. A sustained note is read against 50 cents rather than 35, which is its nearest position.
+**Sustained notes** (`sustainedNotes` in `src/engine/pitch-track.js`, `contour.sustained_segments`, equal on a shared fixture). The contour is averaged over 0.2 s, which cancels a 4.5–7 Hz vibrato to within a few cents and bridges dropouts where 70% of the window is voiced. Its constant-pitch runs (25 cents) of 0.4 s or more, a note of about 0.6 s, are kept when the voice itself stays within 70 cents of their middle for 90% of frames and swings evenly about it (mean and median within 15 cents). The spread separates vibrato from a kampita: at 80 cents, a ±100-cent kampita was read as a note 35–53% of the time (the tracker's window, then 50 ms, and the smoothing shave about a fifth off its swing); at 70, never, while ±70-cent vibrato is still always found. A swing of ±100 cents cannot be told from a kampita by its pitch, and is not read. `holdNotes` joins held and sustained notes: a held note on the same position that the rule reads alike is absorbed into the sustained note, and every other is kept, so merging never takes a flag away. A sustained note is read against 50 cents rather than 35, which is its nearest position.
 
 **On concert singing** (`sustain_check.py`, 480 CompMusic recordings, tani left out, the rule at 0.15 s):
 - False flags on each raga's own recordings: Mayamalavagowla 0.095 → 0.104 a minute, Mohanam 0.283 → 0.294, Kharaharapriya 0.324 → 0.324, Kalyani 0.213 → 0.240: 11 more flags in 806 minutes. With a 0.25 s run instead of 0.4 s there were 48 more, nearly all from sustains under half a second (17 on Kalyani's R1), so the longer run was kept.
@@ -682,7 +702,59 @@ The held-note rule reads constant-pitch notes: the pitch within 30 cents of its 
 
 **In the app.** The take review, the live line and the retake read `holdNotes`. A sustained wrong swara is found live about 0.6 s after it begins.
 
-## 11. Risks and open questions
+### 10.14 Fast movement: the bridge in the tracker
+
+**The problem.** In Sing and see the singer's line broke into many short pieces while they sang without a pause, and a fast avarohana sung with the wrong swaras (Sankarabharanam's R2 and D2 in Mayamalavagowla) was caught once in several runs. Both have one cause. YIN's strict threshold (0.12) leaves a frame unvoiced when the period is not clean, which in fast movement it often is not: within one 50 ms window the pitch moves. Against RMVPE on the singer's five takes of 9 December (30.3 minutes, 26.5 of them voiced by RMVPE), the app's YIN kept 78% of the voiced frames: 98% where the voice was steady, but 52% where it moved faster than 10 cents in 10 ms, which is 40% of this singer's voiced frames. The line broke 177 times a minute of singing (median break 50 ms). Section 10.4 measured YIN only where it gave a pitch, so this was not seen.
+
+**The change** (`src/engine/pitch-track.js`, `research/conformance/pitch_bench.py`, equal: on one take the two agree on 99.99% of frames, with the same pitch). Windows of 30 ms instead of 50, and a bridge: a frame the strict threshold leaves unvoiced is read at a lenient one (0.30) and kept when it continues the line, within 60 cents of the frame before, or within 200 cents of the median of the strictly voiced frames of the last 0.15 s (three or more). It looks only backwards, so the live follower still gives exactly the whole take's frames, and a line never begins on a lenient frame. `PITCH_STRICT` (research: `yin-strict`) is the tracker before it. The pitch cache names the new tracker `yin-bridge`, so no stale contour is read.
+
+**Voicing, on the singer's takes** (RMVPE as reference; `tmp`-only harness, the engine itself):
+
+| Tracker | Voiced frames kept | Steady / moving / fast | Breaks a minute of singing | Within 50 cents | Jumps over 300 cents | Silence read as voice |
+| --- | --- | --- | --- | --- | --- | --- |
+| Before: 50 ms, strict | 78.0% | 98.0 / 94.5 / 51.8% | 177 (median 50 ms) | 98.0% | 1.3% | 0.5% |
+| Strict, threshold 0.30 | 92.5% | 99.1 / 98.0 / 84.4% | 96 | 83.2% | 12.3% | 4.0% |
+| Strict, 30 ms | 84.7% | 98.3 / 95.9 / 67.4% | 165 | 97.8% | 1.5% | 0.6% |
+| Bridge, 50 ms | 87.0% | 98.6 / 96.3 / 72.4% | 109 | 96.7% | 1.3% | 2.0% |
+| Bridge, 40 ms | 89.6% | 98.8 / 96.9 / 78.5% | 105 | 97.4% | 1.4% | 2.3% |
+| **Bridge, 30 ms (the app)** | **92.0%** | 98.9 / 97.3 / **84.1%** | **92** (median 30 ms) | 96.8% | 1.5% | 2.2% |
+
+A lenient threshold alone finds the frames but brings wrong ones with them (one in eight jumps by more than 300 cents); the bridge keeps only those that continue the line. Looking both ways it would keep 93.5% (fast 87.7%), but the live line cannot see ahead. A longer memory (0.3 s), a tighter jump (100 cents) or a lenient threshold of 0.25 did no better.
+
+**The benchmark of section 10.4**, run again (`pitch_bench.py --trackers yin,yin-strict`, `out/pitch_bench_v013.json`):
+
+| Condition | Tracker | Within 50 cents | Within 25 cents | Held: median / 95th percentile | Held: over 35 cents | Gamaka: median | Voiced frames kept |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| solo | before | 93.8% | 86.1% | 1.7 / 5.4 c | 0% | 12.4 c | 65.4% |
+| solo | **bridge** | **96.7%** | **93.1%** | 1.8 / 5.3 c | 0% | **8.1 c** | **88.0%** |
+| clean | before | 81.2% | 73.6% | 50.2 / 972 c | 20.5% | 14.5 c | 44.1% |
+| clean | bridge | 81.1% | 77.5% | 48.4 / 1006 c | 21.1% | 10.9 c | 74.6% |
+| mixture | before | 59.8% | 51.8% | 175 / 1622 c | 35.9% | 84.5 c | 44.7% |
+| mixture | bridge | 63.1% | 57.9% | 136 / 1543 c | 33.2% | 72.7 c | 64.4% |
+
+With the drone in earphones, held notes are read as before and everything in movement better. With the drone in the microphone YIN still fails, as before, and octave errors rise slightly (4.6% to 5.1% of frames): the earphones rule stands. Voicing false alarms on the benchmark's unvoiced frames are high for both trackers (84% before, 88% with the bridge); on the singer's takes, 0.5% and 2.2%.
+
+**The rules and the model, again, on the singer's voice** (`catch_rate.py --trackers yin,yin-strict --sustained`, the five planted runs of 10.12 and the sustained ones of 10.13; the model's thresholds set leave one take out on each tracker's own contours):
+
+| | Before | Bridge |
+| --- | --- | --- |
+| Voiced minutes of the four correct takes | 13.8 | 16.2 |
+| Planted mistakes caught by the rules (five runs) | 63–75% | 61–76% |
+| … containing a held note / sung in movement | 79–84% / 0–33% | 77–86% / 8–33% |
+| … by the model at 2%, out of sample | 10–18% | 12–24% |
+| Sustained wrong swaras, 0.8–2.5 s | 21 of 21, named | 21 of 21, named |
+| False flags a minute: held-note rule | 0.87 (12) | **0.74** (12) |
+| … turning-point rule | 0.43 (6) | 0.55 (9) |
+| … the model at 2%, out of sample | 0.65 (9) | 0.74 (12) |
+| … without the suspect Tulasi Dala take: rule, turn, model | 0.31, 0.39, 0.31 | 0.33, 0.46, 0.59 |
+| Sham stretches flagged | none | none by the rules; the model 1 of 14 in two runs, as on the same stretches untouched |
+
+The held-note rule reads the same notes, and its settings stand. The turning-point rule and the model see more of the movement, so they find more turns and windows, correct ones included; their rates stay within the spread of 10.12. The stress test of 10.13 is unchanged except one of 34 holds of 0.5 s with ±25-cent vibrato, now missed (the 30 ms window shaves less off the swing; the 40 and 50 ms windows catch all 34, at the cost in fast movement shown above).
+
+**The model's thresholds** were set again on the new contours (`evaluate_singer.py data/recordings … --combine out/combine40_swara.json --trackers yin,yin-strict --calibrate`): Mayamalavagowla's neighbour 6.14 and mistake 4.63 (1013 windows), written to `app/models/raga-coach.json` by `export_onnx.py --raga-combine mela15=out/calib_day1_yin.json --js`; nothing else in it changed. The first thresholds (3.99 and 4.33, on 833 windows) are not reproduced by the current code on the strict tracker (4.75 and 5.27, on 896), because the chain has changed since (section 10.13), so the comparison above is between trackers in one run.
+
+**Wrong swaras in fast runs, still.** With every R1 and D1 of the correct takes moved to R2 and D2 at the contour (the Sankarabharanam slip, gamaka and all), the notes sung on those swaras in movement sit flat for a median of only 50–60 ms: a fast note is a small turn, much like a gamaka touching a foreign swara. On RMVPE's contours, rules for such brief touches (a short flat step, two or three foreign touches within a second, or touches inside a run of four or more steps one way) did not reach under 1.25 false flags a minute, and caught at most 39% of them at 2–3 false flags a minute; on the scale take none beat the present rules (31%). Pitch position alone cannot separate a fast wrong swara from a gamaka; that is the model's work, and it needs fast runs sung in a wrong scale among its training mistakes, and the singer's labelled mistakes to measure it.
+
 
 - **One voice.** A model trained mostly on one singer may treat that singer's habits as the raga. The CompMusic professionals and other singers' test takes are the check.
 - **Gamaka against error.** The boundary between a wide gamaka and a wrong swara is exactly where teachers disagree [P7]. Hard flags should require a held segment; brief excursions should only ever be soft.
@@ -730,6 +802,13 @@ The held-note rule reads constant-pitch notes: the pitch within 30 cents of its 
 - [P32] M. Morise, F. Yokomori, K. Ozawa, "WORLD: A Vocoder-Based High-Quality Speech Synthesis System for Real-Time Applications", IEICE Transactions on Information and Systems E99-D(7), 2016. https://doi.org/10.1587/transinf.2015EDP7457
 - [P33] A. Mesaros, T. Heittola, T. Virtanen, "Metrics for Polyphonic Sound Event Detection", Applied Sciences 6(6):162, 2016 (event-based metrics with a collar; sed_eval). https://doi.org/10.3390/app6060162
 - [P34] E. B. Wilson, "Probable Inference, the Law of Succession, and Statistical Inference", Journal of the American Statistical Association 22(158):209–212, 1927. https://doi.org/10.1080/01621459.1927.10502953
+- [P35] "Voices of the Mountains: Deep Learning-Based Vocal Error Detection System for Kurdish Maqams", arXiv 2602.20744, 2026. https://arxiv.org/html/2602.20744.pdf
+- [P36] A. Morsi et al., "Simulating piano performance mistakes for music learning", SMC 2024. https://repositori.upf.edu/items/4e763969-c82c-4e47-98ec-6bc685f707a4
+- [P37] "LadderSym: A Multimodal Interleaved Transformer for Music Practice Error Detection", arXiv 2510.08580, 2025. https://arxiv.org/abs/2510.08580
+- [P38] "DeepSRGM: Sequence Classification and Ranking in Indian Classical Music with Deep Learning", arXiv 2402.10168. https://arxiv.org/abs/2402.10168
+- [P39] "Computational Raga Recognition: A Theory-Driven Approach", arXiv 2611.15242, 2026. https://arxiv.org/abs/2611.15242
+- [P40] C. Gupta, P. Rao, "Objective Assessment of Ornamentation in Indian Classical Singing", 2012. https://link.springer.com/chapter/10.1007/978-3-642-31980-8_1
+- [P41] "Evaluating the role of a visual pitch meter in Carnatic music", Scientific Reports, 2025. https://www.nature.com/articles/s41598-025-21998-0.pdf
 
 **Datasets**
 
