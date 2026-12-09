@@ -106,12 +106,10 @@ export function perc(ac, out, t, syl) {
 }
 
 /* v0.12: chords under the melody, for an accompanist (the Repertoire). parts: [{ t, d, p: [semitones from Sa], again }],
-   again when the chord goes on from the one before. Both instruments are synthesized here, with no samples:
-     piano    a grand: each pitch rendered once (OfflineAudioContext) from slightly stretched partials, each on two strings
-              a cent apart, that die away faster the higher they are, with a felt hammer's thump; struck at each part
-              (softer when the chord goes on) and damped when it ends
-     strings  a section: two sawtooths a note, 12 cents apart, through a soft lowpass, swelling in over 0.35 s with a
-              slow vibrato, held across parts while the chord goes on, crossfading into the next */
+   again when the chord goes on from the one before. A grand piano, synthesized here with no samples: each pitch rendered
+   once (OfflineAudioContext) from slightly stretched partials, each on two strings a cent apart, that die away faster
+   the higher they are, with a felt hammer's thump; struck at each part (softer when the chord goes on) and damped when
+   it ends */
 const PIANO = new Map();
 const pianoKey = (ac, f) => ac.sampleRate + ':' + f.toFixed(2);
 function renderPiano(sr, f) {
@@ -155,35 +153,15 @@ export function warmChords(ac, voice, freqs) {
 }
 export function chordsPlay(ac, out, voice, parts) {
   const sa = saHz(), hz = p => sa * Math.pow(2, p / 12);
-  if (voice === 'piano') {
-    parts.forEach(x => x.p.forEach((p, k) => {
-      const b = PIANO.get(pianoKey(ac, hz(p)));
-      if (!(b instanceof AudioBuffer)) return;
-      const s = ac.createBufferSource(), g = ac.createGain(), t = x.t + k * 0.012;   // a hand, not a block
-      s.buffer = b; g.gain.value = (k === 0 ? 0.3 : 0.22) * (x.again ? 0.7 : 1);
-      g.gain.setTargetAtTime(0, x.t + x.d, 0.07);   // the damper
-      s.connect(g).connect(out); s.start(t); s.stop(Math.min(t + b.duration, x.t + x.d + 0.6));
-    }));
-    return;
-  }
-  // strings: a chord that goes on is one held chord
-  const held = [];
-  parts.forEach(x => { const h = held[held.length - 1]; if (h && x.again && h.p.join() === x.p.join() && Math.abs(h.t + h.d - x.t) < 1e-3) h.d += x.d; else held.push({ t: x.t, d: x.d, p: x.p }); });
-  held.forEach(x => {
-    const g = ac.createGain(), lp = ac.createBiquadFilter(), lfo = ac.createOscillator(), depth = ac.createGain();
-    const v = 0.05 / Math.sqrt(x.p.length), swell = Math.min(0.35, x.d / 3), end = x.t + x.d;
-    lp.type = 'lowpass'; lp.frequency.value = 1700; lp.Q.value = 0.4;
-    lfo.frequency.value = 5.1; depth.gain.setValueAtTime(0, x.t); depth.gain.linearRampToValueAtTime(7, x.t + 0.6); lfo.connect(depth);
-    g.gain.setValueAtTime(0.0001, x.t); g.gain.linearRampToValueAtTime(1, x.t + swell); g.gain.setTargetAtTime(0, end, 0.22);
-    lp.connect(g).connect(out);
-    x.p.forEach((p, k) => [-6, 6].forEach(c => {
-      const o = ac.createOscillator(), og = ac.createGain();
-      o.type = 'sawtooth'; o.frequency.value = hz(p); o.detune.value = c; depth.connect(o.detune);
-      og.gain.value = v * (k === 0 ? 1.2 : 1);
-      o.connect(og).connect(lp); o.start(x.t); o.stop(end + 1.2);
-    }));
-    lfo.start(x.t); lfo.stop(end + 1.2);
-  });
+  if (voice !== 'piano') return;
+  parts.forEach(x => x.p.forEach((p, k) => {
+    const b = PIANO.get(pianoKey(ac, hz(p)));
+    if (!(b instanceof AudioBuffer)) return;
+    const s = ac.createBufferSource(), g = ac.createGain(), t = x.t + k * 0.012;   // a hand, not a block
+    s.buffer = b; g.gain.value = (k === 0 ? 0.3 : 0.22) * (x.again ? 0.7 : 1);
+    g.gain.setTargetAtTime(0, x.t + x.d, 0.07);   // the damper
+    s.connect(g).connect(out); s.start(t); s.stop(Math.min(t + b.duration, x.t + x.d + 0.6));
+  }));
 }
 
 /* sollus, voiced by settings.solluVoice: the synthesized mridangam (sollus realized as strokes group by
@@ -302,7 +280,7 @@ function start(btn, job, ac) {
    opts.tempo() scales the tempo (practice speed); opts.offset is how many cells the first note comes after a sam
    (so the clicks fall on the beats); opts.cellOf(cell) maps a grid cell to the notation's data-i to light;
    opts.loop repeats this job whatever the Loop setting; opts.follow scrolls each new row of the notation into view.
-   v0.12: opts.chords() → null or { voice: 'piano' | 'strings', parts: [{ from, to, p, again }] }, times in beats from the
+   v0.12: opts.chords() → null or { voice: 'piano', parts: [{ from, to, p, again }] }, times in beats from the
    first note: chords played under the melody (chordsPlay). */
 export function pitchedJob(root, notes, per, total, angaStarts, opts) {
   const o = opts || {};

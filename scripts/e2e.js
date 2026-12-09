@@ -441,10 +441,10 @@ try {
     const many = await js('return document.querySelectorAll(".rp-ch[data-sec]").length;');
     await click('#rp-chper [data-v="cycle"]');
     await until('document.querySelectorAll(".rp-ch[data-sec]").length < ' + many + ' && document.querySelector(".rp-ch[data-sec]").textContent.startsWith("D")', 'fewer changes, one a cycle');
-    // both instruments, rendered offline: they sound, at the pitch asked for, without clipping
+    // the piano, rendered offline: it sounds, at the pitch asked for, without clipping
     const heard = await js(`
       const m = await import('/js/audio.js'), sr = 44100, out = {};
-      for (const voice of ['piano', 'strings']) {
+      for (const voice of ['piano']) {
         const ac = new OfflineAudioContext(1, sr * 2.5, sr), f = m.saHz() / 2;
         await m.warmChords(ac, voice, [f]);
         m.chordsPlay(ac, ac.destination, voice, [{ t: 0.05, d: 2, p: [-12], again: false }]);
@@ -458,13 +458,13 @@ try {
         out[voice] = { peak, hz: sr / lag, want: f };
       }
       return out;`);
-    for (const v of ['piano', 'strings']) {
+    for (const v of ['piano']) {
       const h = heard[v];
       if (!(h.peak > 0.02 && h.peak < 1)) throw new Error(v + ' level ' + h.peak);
       if (Math.abs(1200 * Math.log2(h.hz / h.want)) > 30) throw new Error(v + ' sounds at ' + h.hz.toFixed(1) + ' Hz, not ' + h.want.toFixed(1));
     }
-    // a looped line with the chords on the piano, then strings: the player starts and lights the swaras
-    for (const v of ['piano', 'strings']) {
+    // a looped line with the chords on the piano: the player starts and lights the swaras; silent stays silent
+    for (const v of ['piano']) {
       await click('#rp-chsnd [data-v="' + v + '"]');
       await click('.rp-line[data-s="0"][data-l="0"] .rp-loop');
       await until('document.querySelector("#rp-tr .play[data-playing]") && document.querySelector(".rp-line.sel .rp-sw i.now")', 'the line with the chords on ' + v, 20000);

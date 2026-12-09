@@ -11,7 +11,7 @@
    stay as written until the singer takes it. The editor states the notation's rules and warns about what it may not stop.
    v0.12: chords for an accompanist above the swaras (the engine's chords module): only the raga's own swaras, one per
    anga or per cycle, worked out with Sa = C and written in the player's Sa, and played under the melody on a grand piano
-   or strings (audio.js, chordsPlay). */
+   (audio.js, chordsPlay). */
 import { api } from '../api.js';
 import { toggle, pitchedJob, stop, isPlaying, settings, onSettings, SA } from '../audio.js';
 import { esc, $, $$, pageHead, transport, seg, toast, errorCard, explain, plural, ARROW, BACK } from '../ui.js';
@@ -357,7 +357,7 @@ async function showComposition(root, id, jumpTo) {
     box.innerHTML = '<div id="rp-chper" class="rp-chper"></div><span class="lab rp-chlab">Play them with the melody</span><div id="rp-chsnd"></div><p class="hint muted">In your Sa, ' + esc(sa) + (as !== sa ? ' (written ' + esc(as) + ', as the raga’s swaras spell it)' : '') + ': change it in the player and the chords follow. Worked out with Sa = C. Each chord holds only the raga’s swaras, and is chosen from the melody of its ' + (S.chordsPer === 'cycle' ? 'cycle' : 'anga') + '; a faint one fits the melody only loosely.</p>' +
       scales.map((sc, k) => { const pal = ragas[k] ? chordsIn(ragas[k]) : [], sp = ragas[k] ? chordSpelling(ragas[k], settings.sa) : 'sharp'; return '<p class="rp-chpal"><span class="k">' + esc(nice(k === 0 && c.raga ? c.raga : sc.name)) + '</span> ' + pal.map(ch => esc(chordName(ch, settings.sa, sp))).join(' · ') + '</p>'; }).join('');
     seg($('#rp-chper'), [{ v: 'anga', label: 'Each anga', sub: 'more changes' }, { v: 'cycle', label: 'Each cycle', sub: 'fewer' }], S.chordsPer, v => { S.chordsPer = v; drawChordSet(); drawBody(); if (sel) select(sel); });
-    seg($('#rp-chsnd'), [{ v: 'off', label: 'Silent', sub: 'read only' }, { v: 'piano', label: 'Grand piano', sub: 'struck' }, { v: 'strings', label: 'Strings', sub: 'held' }], S.chordSound, v => { S.chordSound = v; if (sel) select(sel); });
+    seg($('#rp-chsnd'), [{ v: 'off', label: 'Silent', sub: 'read only' }, { v: 'piano', label: 'Grand piano', sub: 'struck' }], S.chordSound, v => { S.chordSound = v; if (sel) select(sel); });
   };
   drawChordSet();
 
