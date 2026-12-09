@@ -69,6 +69,19 @@ test('a melody that spells a foreign chord still gets the raga’s own', () => {
   r.chords.forEach(c => c.tones.forEach(t => assert.ok(pos.has(t), c.name)));
 });
 
+test('the voicing: the root in the bass, the chord close in the octave under Sa', () => {
+  const by = n => E.chordsIn(MMG).find(c => c.name === n);
+  assert.deepEqual(E.chordVoicing(by('C')), [-24, -12, -8, -5]);
+  assert.deepEqual(E.chordVoicing(by('Fm')), [-19, -12, -7, -4]);
+  assert.deepEqual(E.chordVoicing(by('C5')), [-24, -12, -5]);
+  // every chord of every test raga stays under Sa, its bass below the rest, its notes the chord's
+  [MMG, MOHANAM, KALYANI].forEach(r => E.chordsIn(r).forEach(c => {
+    const v = E.chordVoicing(c);
+    assert.ok(v.every(p => p < 0 && p >= -24) && v.slice(1).every(p => p >= -12 && p > v[0]), c.name);
+    assert.deepEqual(new Set(v.map(p => ((p % 12) + 12) % 12)), new Set(c.tones), c.name);
+  }));
+});
+
 test('the same notation gives the same chart', () => {
   const lines = [{ cells: ['S R G M P , D ,', 'N S\' , , ', 'D P M G R S , ,'] }];
   const a = JSON.stringify(E.harmonise(lines, { raga: MMG, tala: ADI, unitsPerBeat: 2 }));

@@ -105,6 +105,87 @@ export function perc(ac, out, t, syl) {
   n.connect(bp).connect(ng).connect(out); n.start(t);
 }
 
+/* v0.12: chords under the melody, for an accompanist (the Repertoire). parts: [{ t, d, p: [semitones from Sa], again }],
+   again when the chord goes on from the one before. Both instruments are synthesized here, with no samples:
+     piano    a grand: each pitch rendered once (OfflineAudioContext) from slightly stretched partials, each on two strings
+              a cent apart, that die away faster the higher they are, with a felt hammer's thump; struck at each part
+              (softer when the chord goes on) and damped when it ends
+     strings  a section: two sawtooths a note, 12 cents apart, through a soft lowpass, swelling in over 0.35 s with a
+              slow vibrato, held across parts while the chord goes on, crossfading into the next */
+const PIANO = new Map();
+const pianoKey = (ac, f) => ac.sampleRate + ':' + f.toFixed(2);
+function renderPiano(sr, f) {
+  const O = globalThis.OfflineAudioContext || globalThis.webkitOfflineAudioContext;
+  if (!O) return Promise.resolve(null);
+  const L = Math.min(7, Math.max(2.5, 4.5 * Math.sqrt(220 / f))), oc = new O(1, Math.ceil(L * sr), sr);
+  const B = 0.00025 * Math.max(1, f / 220), ring = 2.4 * Math.sqrt(261.63 / f);
+  for (let n = 1; n <= 16; n++) {
+    const fn = n * f * Math.sqrt(1 + B * n * n);
+    if (fn > Math.min(7000, sr / 2.3)) break;
+    const amp = Math.pow(n, -1.1) * Math.exp(-fn / 3500), tau = Math.max(0.08, ring / (1 + 0.18 * n * n));
+    [-0.9, 0.9].forEach(c => {
+      const o = oc.createOscillator(), g = oc.createGain();
+      o.frequency.value = fn * Math.pow(2, c / 1200);
+      g.gain.setValueAtTime(0, 0); g.gain.linearRampToValueAtTime(amp, 0.004);
+      // the prompt sound, then the slower aftersound
+      g.gain.setTargetAtTime(amp * 0.3, 0.004, tau); g.gain.setTargetAtTime(0, 0.004 + 2 * tau, tau * 3);
+      o.connect(g).connect(oc.destination); o.start(0); o.stop(L);
+    });
+  }
+  const len = Math.floor(sr * 0.03), buf = oc.createBuffer(1, len, sr), ch = buf.getChannelData(0);
+  let seed = Math.round(f * 100) % 2147483647 || 1;
+  for (let i = 0; i < len; i++) { seed = (seed * 16807) % 2147483647; ch[i] = (seed / 2147483647 * 2 - 1) * Math.exp(-i / (len / 5)); }
+  const nz = oc.createBufferSource(), lp = oc.createBiquadFilter(), ng = oc.createGain();
+  nz.buffer = buf; lp.type = 'lowpass'; lp.frequency.value = Math.min(4000, f * 3); ng.gain.value = 0.25;
+  nz.connect(lp).connect(ng).connect(oc.destination); nz.start(0);
+  return oc.startRendering().then(b => {
+    const d = b.getChannelData(0); let peak = 0;
+    for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]));
+    if (peak > 0) for (let i = 0; i < d.length; i++) d[i] *= 0.5 / peak;
+    return b;
+  });
+}
+export function warmChords(ac, voice, freqs) {
+  if (voice !== 'piano') return Promise.resolve();
+  return Promise.all(freqs.map(f => {
+    const k = pianoKey(ac, f);
+    if (!PIANO.has(k)) PIANO.set(k, renderPiano(ac.sampleRate, f).then(b => { PIANO.set(k, b); return b; }, () => { PIANO.delete(k); return null; }));
+    return PIANO.get(k);
+  })).then(() => {});
+}
+export function chordsPlay(ac, out, voice, parts) {
+  const sa = saHz(), hz = p => sa * Math.pow(2, p / 12);
+  if (voice === 'piano') {
+    parts.forEach(x => x.p.forEach((p, k) => {
+      const b = PIANO.get(pianoKey(ac, hz(p)));
+      if (!(b instanceof AudioBuffer)) return;
+      const s = ac.createBufferSource(), g = ac.createGain(), t = x.t + k * 0.012;   // a hand, not a block
+      s.buffer = b; g.gain.value = (k === 0 ? 0.3 : 0.22) * (x.again ? 0.7 : 1);
+      g.gain.setTargetAtTime(0, x.t + x.d, 0.07);   // the damper
+      s.connect(g).connect(out); s.start(t); s.stop(Math.min(t + b.duration, x.t + x.d + 0.6));
+    }));
+    return;
+  }
+  // strings: a chord that goes on is one held chord
+  const held = [];
+  parts.forEach(x => { const h = held[held.length - 1]; if (h && x.again && h.p.join() === x.p.join() && Math.abs(h.t + h.d - x.t) < 1e-3) h.d += x.d; else held.push({ t: x.t, d: x.d, p: x.p }); });
+  held.forEach(x => {
+    const g = ac.createGain(), lp = ac.createBiquadFilter(), lfo = ac.createOscillator(), depth = ac.createGain();
+    const v = 0.05 / Math.sqrt(x.p.length), swell = Math.min(0.35, x.d / 3), end = x.t + x.d;
+    lp.type = 'lowpass'; lp.frequency.value = 1700; lp.Q.value = 0.4;
+    lfo.frequency.value = 5.1; depth.gain.setValueAtTime(0, x.t); depth.gain.linearRampToValueAtTime(7, x.t + 0.6); lfo.connect(depth);
+    g.gain.setValueAtTime(0.0001, x.t); g.gain.linearRampToValueAtTime(1, x.t + swell); g.gain.setTargetAtTime(0, end, 0.22);
+    lp.connect(g).connect(out);
+    x.p.forEach((p, k) => [-6, 6].forEach(c => {
+      const o = ac.createOscillator(), og = ac.createGain();
+      o.type = 'sawtooth'; o.frequency.value = hz(p); o.detune.value = c; depth.connect(o.detune);
+      og.gain.value = v * (k === 0 ? 1.2 : 1);
+      o.connect(og).connect(lp); o.start(x.t); o.stop(end + 1.2);
+    }));
+    lfo.start(x.t); lfo.stop(end + 1.2);
+  });
+}
+
 /* sollus, voiced by settings.solluVoice: the synthesized mridangam (sollus realized as strokes group by
    group, docs/research/mridangam-synthesis.md), the recorded syllables (falling back to the mridangam for
    any not recorded, docs/solkattu-recording.md), or both. hits: [{ t, s }] in time order; a syllable is
@@ -220,7 +301,9 @@ function start(btn, job, ac) {
    v0.9 (the repertoire): opts.scale ({ name, aro, avaro } as printed) sings a raga the engine does not list;
    opts.tempo() scales the tempo (practice speed); opts.offset is how many cells the first note comes after a sam
    (so the clicks fall on the beats); opts.cellOf(cell) maps a grid cell to the notation's data-i to light;
-   opts.loop repeats this job whatever the Loop setting; opts.follow scrolls each new row of the notation into view. */
+   opts.loop repeats this job whatever the Loop setting; opts.follow scrolls each new row of the notation into view.
+   v0.12: opts.chords() → null or { voice: 'piano' | 'strings', parts: [{ from, to, p, again }] }, times in beats from the
+   first note: chords played under the melody (chordsPlay). */
 export function pitchedJob(root, notes, per, total, angaStarts, opts) {
   const o = opts || {};
   let sung = null, renderedAt = null;
@@ -241,17 +324,21 @@ export function pitchedJob(root, notes, per, total, angaStarts, opts) {
       } else notes.forEach(n => { if (n.p !== null) tone(ac, out, saHz() * Math.pow(2, n.p / 12), t, n.slots * slot * 0.95); t += n.slots * slot; cells += n.slots; });
       // the beats, counted from the sam before the first note
       for (let k = Math.ceil(off / per); k * per - off < cells; k++) { const inCyc = k % total; click(ac, out, t0 + (k * per - off) * slot, inCyc === 0 || angaStarts.has(inCyc)); }
+      const ch = o.chords && o.chords();
+      if (ch && ch.parts.length) chordsPlay(ac, out, ch.voice, ch.parts.map(x => ({ t: t0 + x.from * beat, d: (x.to - x.from) * beat, p: x.p, again: x.again })));
       return { end: t + (sung && sing() ? 0.2 : 0), slot };
     }
   };
   // the contour comes from the server's engine and is sung here, before the first beat is placed; both are
   // redone only when tempo, gamaka, voice or Sa change
   job.prepare = ac => {
-    if (!sing() || (sung && renderedAt === key())) return Promise.resolve();
+    const ch = o.chords && o.chords();
+    const warm = ch ? warmChords(ac, ch.voice, Array.from(new Set(ch.parts.flatMap(x => x.p))).map(p => saHz() * Math.pow(2, p / 12))) : Promise.resolve();
+    if (!sing() || (sung && renderedAt === key())) return warm;
     const k = key(), V = globalThis.VGVoice;
-    return api.render({ raga: o.raga, scale: o.raga ? undefined : o.scale, notes: notes.map(n => ({ p: n.p, dur: n.slots })), bpm: bpm(), per, intensity: gamaka() / 100,
+    return warm.then(() => api.render({ raga: o.raga, scale: o.raga ? undefined : o.scale, notes: notes.map(n => ({ p: n.p, dur: n.slots })), bpm: bpm(), per, intensity: gamaka() / 100,
       seed: o.seed || 1, cycleBeats: total, angaStarts: Array.from(angaStarts), units: o.units })
-      .then(c => { sung = V.render(V.lineOf(c), { sr: ac.sampleRate, sa: saHz(), timbre: settings.voice, seed: o.seed || 1 }); renderedAt = k; });
+      .then(c => { sung = V.render(V.lineOf(c), { sr: ac.sampleRate, sa: saHz(), timbre: settings.voice, seed: o.seed || 1 }); renderedAt = k; }));
   };
   return job;
 }

@@ -441,6 +441,35 @@ try {
     const many = await js('return document.querySelectorAll(".rp-ch[data-sec]").length;');
     await click('#rp-chper [data-v="cycle"]');
     await until('document.querySelectorAll(".rp-ch[data-sec]").length < ' + many + ' && document.querySelector(".rp-ch[data-sec]").textContent.startsWith("D")', 'fewer changes, one a cycle');
+    // both instruments, rendered offline: they sound, at the pitch asked for, without clipping
+    const heard = await js(`
+      const m = await import('/js/audio.js'), sr = 44100, out = {};
+      for (const voice of ['piano', 'strings']) {
+        const ac = new OfflineAudioContext(1, sr * 2.5, sr), f = m.saHz() / 2;
+        await m.warmChords(ac, voice, [f]);
+        m.chordsPlay(ac, ac.destination, voice, [{ t: 0.05, d: 2, p: [-12], again: false }]);
+        const d = (await ac.startRendering()).getChannelData(0), w = d.subarray(sr * 0.6, sr * 1.1);
+        let peak = 0; for (const x of d) peak = Math.max(peak, Math.abs(x));
+        // normalized autocorrelation; the first peak within 10% of the highest (no octave error), refined by a parabola
+        const lo = Math.floor(sr / 1000), hi = Math.ceil(sr / 60), r = [];
+        for (let L = lo - 1; L <= hi + 1; L++) { let c = 0, n0 = 0, n1 = 0; for (let i = 0; i + L < w.length; i++) { c += w[i] * w[i + L]; n0 += w[i] * w[i]; n1 += w[i + L] * w[i + L]; } r[L] = c / (Math.sqrt(n0 * n1) || 1); }
+        let top = 0; for (let L = lo; L <= hi; L++) top = Math.max(top, r[L]);
+        let lag = 0; for (let L = lo; L <= hi && !lag; L++) if (r[L] >= 0.9 * top && r[L] >= r[L - 1] && r[L] >= r[L + 1]) lag = L + 0.5 * (r[L - 1] - r[L + 1]) / (r[L - 1] - 2 * r[L] + r[L + 1] || 1);
+        out[voice] = { peak, hz: sr / lag, want: f };
+      }
+      return out;`);
+    for (const v of ['piano', 'strings']) {
+      const h = heard[v];
+      if (!(h.peak > 0.02 && h.peak < 1)) throw new Error(v + ' level ' + h.peak);
+      if (Math.abs(1200 * Math.log2(h.hz / h.want)) > 30) throw new Error(v + ' sounds at ' + h.hz.toFixed(1) + ' Hz, not ' + h.want.toFixed(1));
+    }
+    // a looped line with the chords on the piano, then strings: the player starts and lights the swaras
+    for (const v of ['piano', 'strings']) {
+      await click('#rp-chsnd [data-v="' + v + '"]');
+      await click('.rp-line[data-s="0"][data-l="0"] .rp-loop');
+      await until('document.querySelector("#rp-tr .play[data-playing]") && document.querySelector(".rp-line.sel .rp-sw i.now")', 'the line with the chords on ' + v, 20000);
+      await click('#rp-tr .play'); await until('!document.querySelector("#rp-tr .play[data-playing]")', 'the loop to stop');
+    }
     await setSa(0);
     await click('#rp-chords');
     await until('!document.querySelector(".rp-ch")', 'the chords hidden again');

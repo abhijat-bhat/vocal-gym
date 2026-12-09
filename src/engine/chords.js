@@ -22,6 +22,8 @@
                                                 palette, per, offset }  (names in C; at is the token the chord starts on)
      chordSpelling(raga, sa)                → { sa, names }: Sa's name and each raga position's, with Sa sa semitones above C
      chordName(chord, sa, spell)            → the chord's name in that Sa (spell: a chordSpelling, or 'sharp' / 'flat')
+     chordVoicing(chord)                    → the notes to sound, in semitones from Sa: the root in the bass, below
+                                              the octave under Sa, and the chord close in that octave, under the voice
    Deterministic and browser-safe. */
 import { playPlan } from './repertoire.js';
 
@@ -109,7 +111,7 @@ export function harmonise(lines, opts) {
   let t = offset;
   plan.notes.forEach(n => { if (n.p != null) notes.push({ p: n.p, from: t, to: t + n.slots }); t += n.slots; });
   const end = t;
-  if (!notes.length || !palette.length) return { chords: [], palette, per, offset };
+  if (!notes.length || !palette.length) return { chords: [], palette, per, offset, tokens: plan.tokens };
 
   // where a chord may change: each anga (or each cycle) of the tala; without a tala, every four beats
   const cyc = tl ? tl.total * per : 4 * per;
@@ -168,5 +170,12 @@ export function harmonise(lines, opts) {
       fit: Math.round(fit(ch, s) * 1000) / 1000, change: k === 0 || path[k] !== path[k - 1],
       at: tk ? { line: tk.line, cell: tk.cell, tok: tk.tok } : null };
   });
-  return { chords, palette, per, offset };
+  return { chords, palette, per, offset, tokens: plan.tokens };
+}
+
+/* the bass on the root (−24 to −13), the chord's tones in the octave below Sa (−12 to −1): under the singer, and a
+   change of chord moves its notes by a step or two, since they all stay in one octave */
+export function chordVoicing(ch) {
+  const bass = pc(ch.root) - 24, up = ch.tones.map(t => pc(t) - 12).sort((a, b) => a - b);
+  return [bass].concat(up);
 }

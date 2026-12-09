@@ -37,4 +37,4 @@ export { korvaiFrame, moraSolutions, korvaiPlans, chakradarSolutions, trikaala }
 // v0.9: the repertoire (compositions imported from carnaticnotations.blogspot.com into data/repertoire/)
 export { parseCell, withOctave, octaveChecks, notesOutside, allowedNotes, cellUnits, lineUnits, ragaOf, talaOf, lineTokens, linePitches, playPlan, rowFits, unitsPerBeat, bestUnits, UNITS_PER_BEAT, REPERTOIRE_NOTE, cleanCell, cleanLine, lineText, sameLine, applyEdits, cycleGap, offCycle, sustainText, sustainLayout } from './repertoire.js';
 // v0.12: chords for an accompanist, from a composition's notation (Sa = C, transposed)
-export { CHORD_KINDS, CHORD_DEFAULTS, chordsIn, harmonise, chordName, chordSpelling } from './chords.js';
+export { CHORD_KINDS, CHORD_DEFAULTS, chordsIn, harmonise, chordName, chordSpelling, chordVoicing } from './chords.js';

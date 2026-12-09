@@ -10,17 +10,18 @@
    v0.9.5: a line the octave checks flag carries a "check octave" tag with a suggested fix, one click away. The swaras
    stay as written until the singer takes it. The editor states the notation's rules and warns about what it may not stop.
    v0.12: chords for an accompanist above the swaras (the engine's chords module): only the raga's own swaras, one per
-   anga or per cycle, worked out with Sa = C and written in the player's Sa. */
+   anga or per cycle, worked out with Sa = C and written in the player's Sa, and played under the melody on a grand piano
+   or strings (audio.js, chordsPlay). */
 import { api } from '../api.js';
 import { toggle, pitchedJob, stop, isPlaying, settings, onSettings, SA } from '../audio.js';
 import { esc, $, $$, pageHead, transport, seg, toast, errorCard, explain, plural, ARROW, BACK } from '../ui.js';
 import { getUser, refreshUser, userKnown, getRun, startRun } from '../session.js';
 import { parseCell, ragaOf, talaOf, playPlan, cleanCell, cleanLine, applyEdits, cycleGap, offCycle, sustainText, sustainLayout, octaveChecks, notesOutside, allowedNotes, lineText } from '/engine/repertoire.js';
-import { harmonise, chordsIn, chordName, chordSpelling } from '/engine/chords.js';
+import { harmonise, chordsIn, chordName, chordSpelling, chordVoicing } from '/engine/chords.js';
 
 let INDEX = null;
 const CACHE = new Map();
-const S = { q: '', type: '', raga: '', tala: '', composer: '', language: '', sort: 'name', shown: 60, speed: 1, sahitya: true, chords: false, chordsPer: 'anga' };
+const S = { q: '', type: '', raga: '', tala: '', composer: '', language: '', sort: 'name', shown: 60, speed: 1, sahitya: true, chords: false, chordsPer: 'anga', chordSound: 'piano' };
 const RECENT = 'vg-rep-recent';
 const readRecent = () => { try { return JSON.parse(localStorage.getItem(RECENT) || '[]'); } catch (e) { return []; } };
 const remember = id => { try { localStorage.setItem(RECENT, JSON.stringify([id].concat(readRecent().filter(x => x !== id)).slice(0, 8))); } catch (e) { /* not kept */ } };
@@ -353,9 +354,10 @@ async function showComposition(root, id, jumpTo) {
     const box = $('#rp-chordset');
     if (!S.chords) { box.innerHTML = '<p class="hint muted">For a keyboard or guitar playing along. Carnatic music is not harmonised, so these are a suggestion drawn from the notation, using only the raga’s own swaras.</p>'; return; }
     const sa = SA[settings.sa][0], as = ragas[0] ? chordSpelling(ragas[0], settings.sa).sa : sa;
-    box.innerHTML = '<div id="rp-chper" class="rp-chper"></div><p class="hint muted">In your Sa, ' + esc(sa) + (as !== sa ? ' (written ' + esc(as) + ', as the raga’s swaras spell it)' : '') + ': change it in the player and the chords follow. Worked out with Sa = C. Each chord holds only the raga’s swaras, and is chosen from the melody of its ' + (S.chordsPer === 'cycle' ? 'cycle' : 'anga') + '; a faint one fits the melody only loosely.</p>' +
+    box.innerHTML = '<div id="rp-chper" class="rp-chper"></div><span class="lab rp-chlab">Play them with the melody</span><div id="rp-chsnd"></div><p class="hint muted">In your Sa, ' + esc(sa) + (as !== sa ? ' (written ' + esc(as) + ', as the raga’s swaras spell it)' : '') + ': change it in the player and the chords follow. Worked out with Sa = C. Each chord holds only the raga’s swaras, and is chosen from the melody of its ' + (S.chordsPer === 'cycle' ? 'cycle' : 'anga') + '; a faint one fits the melody only loosely.</p>' +
       scales.map((sc, k) => { const pal = ragas[k] ? chordsIn(ragas[k]) : [], sp = ragas[k] ? chordSpelling(ragas[k], settings.sa) : 'sharp'; return '<p class="rp-chpal"><span class="k">' + esc(nice(k === 0 && c.raga ? c.raga : sc.name)) + '</span> ' + pal.map(ch => esc(chordName(ch, settings.sa, sp))).join(' · ') + '</p>'; }).join('');
     seg($('#rp-chper'), [{ v: 'anga', label: 'Each anga', sub: 'more changes' }, { v: 'cycle', label: 'Each cycle', sub: 'fewer' }], S.chordsPer, v => { S.chordsPer = v; drawChordSet(); drawBody(); if (sel) select(sel); });
+    seg($('#rp-chsnd'), [{ v: 'off', label: 'Silent', sub: 'read only' }, { v: 'piano', label: 'Grand piano', sub: 'struck' }, { v: 'strings', label: 'Strings', sub: 'held' }], S.chordSound, v => { S.chordSound = v; if (sel) select(sel); });
   };
   drawChordSet();
 
@@ -457,8 +459,26 @@ async function showComposition(root, id, jumpTo) {
     const cycle = tala ? tala.total : 1, starts = tala ? plan.angaStarts : new Set([0]);
     return pitchedJob($('#rp-body'), plan.notes, plan.per, cycle, starts, {
       raga: raga && raga.twin ? raga.twin : null, scale: raga && raga.twin ? null : { name: sc.name || c.raga || 'Raga', aro: sc.aro, avaro: sc.avaro },
-      tempo: () => S.speed, offset: tala ? plan.offset : 0, cellOf: k => at[k], loop: x.l != null, follow: x.l == null, seed: 1 + x.s * 31 + (x.l || 0)
+      tempo: () => S.speed, offset: tala ? plan.offset : 0, cellOf: k => at[k], loop: x.l != null, follow: x.l == null, seed: 1 + x.s * 31 + (x.l || 0),
+      chords: () => chordPart(x, plan)
     });
+  };
+  /* the chart's chords as the player wants them: beats from the first note of what plays. A looped line takes the
+     section's chords over that line, so what sounds is what is written above it */
+  const chordPart = (x, plan) => {
+    const r = S.chords && S.chordSound !== 'off' ? chartOf[x.s] : null;
+    if (!r || !r.chords.length) return null;
+    let shift = r.offset / r.per, len = Infinity;
+    if (x.l != null) {
+      const a = r.tokens.find(t => t.line === x.l), b = a && plan.tokens.find(t => t.cell === a.cell && t.tok === a.tok);
+      if (!b) return null;
+      shift += a.from / r.per - b.from / plan.per;
+      len = plan.notes.reduce((n, k) => n + k.slots, 0) / plan.per;
+    }
+    const parts = r.chords.map(ch => ({ from: Math.max(0, ch.from / r.per - shift), to: Math.min(len, ch.to / r.per - shift), p: chordVoicing(ch), again: !ch.change }))
+      .filter(c => c.to - c.from > 1e-6);
+    if (parts.length) parts[0].again = false;
+    return { voice: S.chordSound, parts };
   };
   const play = () => { if (!job) return; if (!isPlaying(tr.btn)) toggle(tr.btn, job); };
 

@@ -828,6 +828,7 @@ var VGEngine = (() => {
     chakradarSolutions: () => chakradarSolutions,
     chordName: () => chordName,
     chordSpelling: () => chordSpelling,
+    chordVoicing: () => chordVoicing,
     chordsIn: () => chordsIn,
     cleanCell: () => cleanCell,
     cleanLine: () => cleanLine,
@@ -12132,7 +12133,7 @@ tha , ki-ta tha-ka-dhi-mi | tha-ka-dhi-mi tha-ka-jho-nu (tha-ka-dhi-mi)x2 ||
       t += n.slots;
     });
     const end = t;
-    if (!notes.length || !palette.length) return { chords: [], palette, per, offset };
+    if (!notes.length || !palette.length) return { chords: [], palette, per, offset, tokens: plan.tokens };
     const cyc = tl ? tl.total * per : 4 * per;
     const marks = tl && o.per !== "cycle" ? Array.from(plan.angaStarts).map((b) => b * per).sort((a, b) => a - b) : [0];
     const bounds = [];
@@ -12206,7 +12207,11 @@ tha , ki-ta tha-ka-dhi-mi | tha-ka-dhi-mi tha-ka-jho-nu (tha-ka-dhi-mi)x2 ||
         at: tk ? { line: tk.line, cell: tk.cell, tok: tk.tok } : null
       };
     });
-    return { chords, palette, per, offset };
+    return { chords, palette, per, offset, tokens: plan.tokens };
+  }
+  function chordVoicing(ch) {
+    const bass = pc(ch.root) - 24, up = ch.tones.map((t) => pc(t) - 12).sort((a, b) => a - b);
+    return [bass].concat(up);
   }
 
   // src/engine/index.js

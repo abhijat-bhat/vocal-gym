@@ -579,6 +579,7 @@ body.has-sessionbar{padding-bottom:84px}
 .rp-ch{font-family:var(--font-body);font-size:.78rem;font-weight:700;color:var(--teal);white-space:nowrap;min-height:1.2em;line-height:1.2;padding:0 3px;overflow:visible;cursor:default}
 .rp-ch.loose{font-weight:400;opacity:.7}
 .rp-chper{margin-top:var(--s2)}
+.rp-chlab{display:block;margin:var(--s3) 0 var(--s2);font-weight:600;font-size:.92rem}
 .rp-chpal{margin:var(--s2) 0 0;font-size:.86rem;line-height:1.6}
 .rp-chpal .k{display:block;font-size:.72rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:700}
 @media (max-width:980px){ .rp-lh{width:34px} .rp-u{min-width:calc(22px * var(--u, 1))} .rp-sw{font-size:.9rem} .rp-cell{flex-wrap:wrap;max-width:100%;row-gap:6px} }
