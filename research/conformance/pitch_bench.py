@@ -127,6 +127,25 @@ def yin(x, sr=SR,hop=160, win=800, fmin=65.0, fmax=1100.0, threshold=0.12):
     return (np.arange(n) * hop + win / 2) / sr, f0
 
 
+RMVPE_CHUNK, RMVPE_PAD = 240.0, 2.0   # s: long takes in blocks with context either side (12 min at once needs >1 GB)
+
+
+def rmvpe_long(rm, x, sr=SR):
+    """rm.predict for a take of any length: blocks of RMVPE_CHUNK s, each read with RMVPE_PAD s of context either side,
+    keeping only its own frames. Takes up to RMVPE_CHUNK + RMVPE_PAD s are read at once, as before."""
+    n, c, p = len(x), int(RMVPE_CHUNK * sr), int(RMVPE_PAD * sr)
+    if n <= c + p:
+        return rm.predict(x, sr)
+    ts, fs, cs = [], [], []
+    for s in range(0, n, c):
+        a, e = max(0, s - p), min(n, s + c + p)
+        t, f, conf, _ = rm.predict(x[a:e], sr)
+        t = np.asarray(t) + a / sr
+        keep = (t >= s / sr) & (t < min(n, s + c) / sr)
+        ts.append(t[keep]); fs.append(np.asarray(f)[keep]); cs.append(np.asarray(conf)[keep])
+    return np.concatenate(ts), np.concatenate(fs), np.concatenate(cs), None
+
+
 class Trackers:
     def __init__(self, names):
         self.names = names
@@ -140,7 +159,7 @@ class Trackers:
     def run(self, name, x):
         """-> (times, Hz with negative values for frames the tracker calls unvoiced)"""
         if name == "rmvpe":
-            t, f, conf, _ = self.rmvpe.predict(x, SR)
+            t, f, conf, _ = rmvpe_long(self.rmvpe, x, SR)
             return t, np.where(conf >= 0.03, f, -np.abs(f))  # 0.03: RVC's own voicing threshold
         if name == "pesto":
             import torch, pesto
