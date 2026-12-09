@@ -1,7 +1,7 @@
 /* v0.12 pitch following and the held-note rule, on signals whose answer is known */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { trackPitch, PitchFollower, toCents, medianSmooth, heldNotes, holdNotes, sustainedNotes, positionOf, readHeld, ragaPositions, POSITION_NAMES } from '../src/engine/pitch-track.js';
+import { trackPitch, PitchFollower, PITCH_STRICT, toCents, medianSmooth, heldNotes, holdNotes, sustainedNotes, positionOf, readHeld, ragaPositions, POSITION_NAMES } from '../src/engine/pitch-track.js';
 import { melakarta, JANYA } from '../src/engine/ragas.js';
 import { readFileSync } from 'node:fs';
 
@@ -54,6 +54,43 @@ test('the live follower gives the same frames as the whole-recording tracker, wh
     for (let i = 0; i < x.length; i += chunk) live.push(...pf.push(x.subarray(i, i + chunk)));
     assert.equal(live.length, whole.hz.length, 'chunk ' + chunk);
     live.forEach((fr, i) => { assert.ok(Math.abs(fr.t - whole.times[i]) < 1e-9); assert.ok(Math.abs(fr.hz - whole.hz[i]) < 1e-6); });
+  }
+});
+
+/* The bridge. A fast descending run (notes of 120 ms joined by 30 ms glides) in noise: the strict threshold alone
+   drops many of its frames, and the bridge keeps them, on the line */
+const RUN = [1200, 1100, 900, 700, 500, 400, 200, 100, 0];
+const run = t => { const k = Math.min(RUN.length - 2, Math.floor(t / 0.15)), u = t - k * 0.15; return SA * 2 ** ((u < 0.12 ? RUN[k] : RUN[k] + (RUN[k + 1] - RUN[k]) * (u - 0.12) / 0.03) / 1200); };
+function noisy(x, amount, seed = 3) { const y = Float32Array.from(x); for (let i = 0; i < y.length; i++) { seed = (seed * 1664525 + 1013904223) >>> 0; y[i] += amount * (seed / 2147483648 - 1); } return y; }
+const voicedShare = r => [...r.hz].filter(h => h > 0).length / r.hz.length;
+
+test('the bridge keeps a fast run in noise that the strict threshold breaks, and keeps it on the line', () => {
+  const x = noisy(sing(1.2, run), 0.15);
+  const old = trackPitch(x, SR, PITCH_STRICT), now = trackPitch(x, SR);
+  assert.ok(voicedShare(old) < 0.8, 'strict voiced ' + voicedShare(old).toFixed(2));
+  assert.ok(voicedShare(now) > 0.95, 'bridged voiced ' + voicedShare(now).toFixed(2));
+  const errs = [...now.times].map((t, i) => now.hz[i] > 0 ? Math.abs(cents(now.hz[i], run(t))) : null).filter(e => e !== null).sort((a, b) => a - b);
+  assert.ok(errs[Math.floor(errs.length * 0.95)] < 20, '95th percentile ' + errs[Math.floor(errs.length * 0.95)].toFixed(1) + ' cents');
+});
+
+test('PITCH_STRICT is the tracker before the bridge: every voiced frame passed the 0.12 threshold; the bridge adds frames only after a line', () => {
+  const x = noisy(sing(1.2, run), 0.15);
+  const old = trackPitch(x, SR, PITCH_STRICT), now = trackPitch(x, SR);
+  old.hz.forEach((h, i) => { if (h > 0) assert.ok(old.clarity[i] > 0.88, 'frame ' + i); });
+  assert.ok(now.hz.some((h, i) => h > 0 && now.clarity[i] <= 0.88), 'the bridge kept no lenient frame');
+  // the first frames of a note after silence cannot be bridged: three strictly voiced frames must come first
+  const pre = new Float32Array(SR / 2), y = new Float32Array(pre.length + x.length); y.set(x, pre.length);
+  const r = trackPitch(y, SR), first = [...r.hz].findIndex(h => h > 0);
+  assert.ok(first < 0 || r.clarity[first] > 0.88, 'a line began on a lenient frame');
+});
+
+test('with the bridge, the live follower still gives the whole-take frames, whatever the chunk size', () => {
+  const x = noisy(sing(1.2, run), 0.15), whole = trackPitch(x, SR);
+  for (const chunk of [128, 1000, 4096]) {
+    const pf = new PitchFollower(SR), live = [];
+    for (let i = 0; i < x.length; i += chunk) live.push(...pf.push(x.subarray(i, i + chunk)));
+    assert.equal(live.length, whole.hz.length, 'chunk ' + chunk);
+    live.forEach((fr, i) => assert.ok(Math.abs(fr.hz - whole.hz[i]) < 1e-6, 'chunk ' + chunk + ' frame ' + i));
   }
 });
 

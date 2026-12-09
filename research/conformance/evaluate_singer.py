@@ -51,12 +51,18 @@ RAGA = {"Mayamalavagowla": "mela15", "Mohanam": "mohanam", "Kharaharapriya": "me
 CODES = {"SW", "VJ", "IN", "GM", "DR", "ACC"}
 
 
+# The name each tracker's contours are cached under: a new version of a tracker gets a new one, so stale contours are never
+# read. The app's YIN gained 30 ms windows and the bridge (section 10.14); its old contours, cached as "yin", are now
+# yin-strict's.
+CACHE_NAME = {"yin": "yin-bridge", "yin-strict": "yin"}
+
+
 def tracked(trk, name, x, path, max_s, cache):
     """The tracker's (times, Hz) for a take, from the cache when the file is unchanged."""
     if cache:
         import hashlib
         st = os.stat(path)
-        key = hashlib.sha1(f"{os.path.abspath(path)}|{st.st_size}|{st.st_mtime_ns}|{name}|{max_s}".encode()).hexdigest()
+        key = hashlib.sha1(f"{os.path.abspath(path)}|{st.st_size}|{st.st_mtime_ns}|{CACHE_NAME.get(name, name)}|{max_s}".encode()).hexdigest()
         fn = os.path.join(cache, key + ".npz")
         if os.path.exists(fn):
             d = np.load(fn)

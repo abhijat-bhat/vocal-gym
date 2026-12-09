@@ -77,17 +77,59 @@ def synth_clean(t, f0, tonic, n, seed, drone_db=-10.0):
 YIN_CHUNK = 4000   # frames computed at once (about 0.3 GB at 24 kHz)
 
 
-def yin(x, sr=SR,hop=160, win=800, fmin=65.0, fmax=1100.0, threshold=0.12):
+# The app's tracker (src/engine/pitch-track.js PITCH_DEFAULTS): YIN at 24 kHz in 30 ms windows every 10 ms, with the
+# bridge (section 10.14 of the research document). YIN_STRICT is the tracker before it (50 ms, no bridge).
+YIN_APP = dict(sr=24000, hop=240, win=720, threshold=0.12, lenient=0.30, bridge_tol=60.0, bridge_jump=200.0, bridge_reach=0.15)
+YIN_STRICT = dict(sr=24000, hop=240, win=1200, threshold=0.12, lenient=0.0)
+
+
+def yin(x, sr=SR, hop=160, win=800, fmin=65.0, fmax=1100.0, threshold=0.12, lenient=0.0, bridge_tol=60.0,
+        bridge_jump=200.0, bridge_reach=0.15):
+    """YIN as the app runs it: yin_frames, then the bridge when `lenient` is above `threshold`. Returns (times, f0),
+    f0 negative where unvoiced."""
+    t, f0, loose = yin_frames(x, sr, hop, win, fmin, fmax, threshold, lenient)
+    if lenient > threshold:
+        f0 = bridge(f0, loose, bridge_tol, bridge_jump, max(1, int(round(bridge_reach / (hop / sr)))))
+    return t, f0
+
+
+def bridge(f0, loose, tol=60.0, jump=200.0, size=15):
+    """src/engine/pitch-track.js Bridge: a frame left unvoiced by the strict threshold takes its lenient reading when it
+    continues the line: within `tol` cents of the frame before (or, if that was unvoiced, of the median), or within
+    `jump` cents of the median of the strictly voiced frames among the last `size` (three or more). Backwards only."""
+    out = np.array(f0, dtype=np.float64)
+    past, prev = [], 0.0
+    for i in range(len(f0)):
+        strict = f0[i] if f0[i] > 0 else 0.0
+        o = strict
+        if not strict and loose[i] > 0:
+            v = sorted(h for h in past if h > 0)
+            if len(v) >= 3:
+                med = v[len(v) >> 1]
+                ref = prev if prev > 0 else med
+                if abs(1200 * np.log2(loose[i] / ref)) <= tol or abs(1200 * np.log2(loose[i] / med)) <= jump:
+                    o = loose[i]
+        if o > 0:
+            out[i] = o
+        past.append(strict)
+        if len(past) > size:
+            past.pop(0)
+        prev = o
+    return out
+
+
+def yin_frames(x, sr=SR, hop=160, win=800, fmin=65.0, fmax=1100.0, threshold=0.12, lenient=0.0):
     """YIN (de Cheveigne and Kawahara 2002): cumulative mean normalised difference, absolute threshold,
-    parabolic interpolation. The algorithm a dependency-free browser tracker would use, at a 10 ms hop."""
+    parabolic interpolation. The algorithm a dependency-free browser tracker would use, at a 10 ms hop.
+    Returns (times, f0 negative where unvoiced, loose: the lenient threshold's frequency, 0 where none)."""
     max_lag, min_lag = int(sr / fmin), max(2, int(sr / fmax))
     n = 1 + (len(x) - win - max_lag) // hop
     if n <= 0:
-        return np.zeros(0), np.zeros(0)
+        return np.zeros(0), np.zeros(0), np.zeros(0)
     if n > YIN_CHUNK:   # each frame stands alone, so long recordings go in blocks of frames: same output, bounded memory
-        f0 = np.concatenate([yin(x[k * hop:(k + min(YIN_CHUNK, n - k) - 1) * hop + win + max_lag], sr, hop, win, fmin, fmax, threshold)[1]
-                             for k in range(0, n, YIN_CHUNK)])
-        return (np.arange(n) * hop + win / 2) / sr, f0
+        parts = [yin_frames(x[k * hop:(k + min(YIN_CHUNK, n - k) - 1) * hop + win + max_lag], sr, hop, win, fmin, fmax, threshold, lenient)
+                 for k in range(0, n, YIN_CHUNK)]
+        return (np.arange(n) * hop + win / 2) / sr, np.concatenate([q[1] for q in parts]), np.concatenate([q[2] for q in parts])
     idx =np.arange(win + max_lag)[None, :] + hop * np.arange(n)[:, None]
     fr = x[idx].astype(np.float64)
     fr -= fr[:, :win].mean(1, keepdims=True)
@@ -102,29 +144,41 @@ def yin(x, sr=SR,hop=160, win=800, fmin=65.0, fmax=1100.0, threshold=0.12):
     d[:, 0] = 0
     cm = d[:, 1:] * np.arange(1, max_lag + 1) / (np.cumsum(d[:, 1:], 1) + 1e-12)
     cm = np.concatenate([np.ones((n, 1)), cm], 1)
-    f0 = np.zeros(n); per = np.zeros(n)
-    for i in range(n):
-        c = cm[i]
-        below = np.where(c[min_lag:max_lag] < threshold)[0]
-        if len(below):
-            t = below[0] + min_lag
-            while t + 1 < max_lag and c[t + 1] < c[t]:
-                t += 1
-            voiced = True
-        else:
-            t = int(np.argmin(c[min_lag:max_lag])) + min_lag
-            voiced = False
+    f0 = np.zeros(n); per = np.zeros(n); loose = np.zeros(n)
+
+    def first(c, th):   # the first dip below th, followed down to its minimum; -1 when none
+        below = np.where(c[min_lag:max_lag] < th)[0]
+        if not len(below):
+            return -1
+        t = below[0] + min_lag
+        while t + 1 < max_lag and c[t + 1] < c[t]:
+            t += 1
+        return t
+
+    def refine(c, t):
         if 1 <= t < max_lag:
             a, b, cc = c[t - 1], c[t], c[t + 1]
             den = a - 2 * b + cc
-            tt = t + (0.5 * (a - cc) / den if abs(den) > 1e-12 else 0)
+            return sr / (t + (0.5 * (a - cc) / den if abs(den) > 1e-12 else 0))
+        return sr / t
+
+    for i in range(n):
+        c = cm[i]
+        t = first(c, threshold)
+        voiced = t >= 0
+        if voiced:
+            loose[i] = refine(c, t)
         else:
-            tt = t
-        f0[i] = sr / tt
+            if lenient > threshold:
+                u = first(c, lenient)
+                if u >= 0:
+                    loose[i] = refine(c, u)
+            t = int(np.argmin(c[min_lag:max_lag])) + min_lag
+        f0[i] = refine(c, t)
         per[i] = 1 - c[t]
         if not voiced:
             f0[i] = -f0[i]
-    return (np.arange(n) * hop + win / 2) / sr, f0
+    return (np.arange(n) * hop + win / 2) / sr, f0, loose
 
 
 RMVPE_CHUNK, RMVPE_PAD = 240.0, 2.0   # s: long takes in blocks with context either side (12 min at once needs >1 GB)
@@ -177,8 +231,11 @@ class Trackers:
             r = self.swift.detect(x, SR, fmin=50.0, fmax=1100.0)
             return r.timestamps, np.where(r.confidence >= 0.5, r.pitch_hz, -np.abs(r.pitch_hz))
         if name == "yin":
-            # at 24 kHz, 50 ms windows every 10 ms: the settings of src/engine/pitch-track.js
-            return yin(resample_poly(x, 3, 2).astype(np.float32), sr=24000, hop=240, win=1200)
+            # the app's tracker (src/engine/pitch-track.js PITCH_DEFAULTS): 30 ms windows and the bridge
+            return yin(resample_poly(x, 3, 2).astype(np.float32), **YIN_APP)
+        if name == "yin-strict":
+            # the app's tracker before the bridge: 50 ms windows, the strict threshold alone (PITCH_STRICT)
+            return yin(resample_poly(x, 3, 2).astype(np.float32), **YIN_STRICT)
         raise ValueError(name)
 
 
@@ -260,16 +317,17 @@ def main():
             hw = np.array([r["heldN"] for r in held], float)
             hagg = lambda k: float(np.sum([r[k] * wi for r, wi in zip(held, hw)]) / hw.sum())
             summary[f"{cond}|{n}"] = {"rpa50": agg("rpa50"), "rpa25": agg("rpa25"), "octave": agg("octave"),
-                                      "voicingRecall": agg("voicingRecall"), "heldErrMedian": hagg("heldErrMedian"),
+                                      "voicingRecall": agg("voicingRecall"), "voicingFalseAlarm": agg("voicingFalseAlarm"),
+                                      "heldErrMedian": hagg("heldErrMedian"),
                                       "heldErrP95": hagg("heldErrP95"), "heldOver35": hagg("heldOver35"),
                                       "gamakaErrMedian": agg("gamakaErrMedian"),
                                       "rtf": float(np.mean([r["rtf"] for r in rr]))}
     json.dump({"tracks": len(sub), "summary": summary, "rows": rows}, open(a.out, "w"), indent=1)
-    print(f"\n{'condition':9s} {'tracker':11s} {'rpa50':>6s} {'rpa25':>6s} {'octave':>7s} {'held med':>9s} {'held p95':>9s} {'held>35':>8s} {'gamaka med':>11s} {'rtf':>6s}")
+    print(f"\n{'condition':9s} {'tracker':11s} {'rpa50':>6s} {'rpa25':>6s} {'octave':>7s} {'held med':>9s} {'held p95':>9s} {'held>35':>8s} {'gamaka med':>11s} {'voiced':>7s} {'false v':>8s} {'rtf':>6s}")
     for k, v in summary.items():
         cond, n = k.split("|")
         print(f"{cond:9s} {n:11s} {v['rpa50']:6.3f} {v['rpa25']:6.3f} {v['octave']:7.3f} {v['heldErrMedian']:9.1f} {v['heldErrP95']:9.1f} "
-              f"{v['heldOver35']:8.3f} {v['gamakaErrMedian']:11.1f} {v['rtf']:6.3f}")
+              f"{v['heldOver35']:8.3f} {v['gamakaErrMedian']:11.1f} {v['voicingRecall']:7.3f} {v['voicingFalseAlarm']:8.3f} {v['rtf']:6.3f}")
 
 
 if __name__ == "__main__":

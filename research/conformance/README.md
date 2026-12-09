@@ -72,6 +72,8 @@ python -I fetch_scms.py data/scms                 # 12 excerpts per test artist 
 python -I pitch_bench.py data/scms out/pitch_bench.json
 ```
 
+The tracker `yin` is the app's (`src/engine/pitch-track.js`): 30 ms windows and the bridge, which keeps a frame the strict threshold drops when it continues the line (section 10.14 of the research document). `yin-strict` is the app's tracker before it (50 ms, strict threshold only), for comparison: `--trackers yin,yin-strict`. Besides accuracy the benchmark reports the share of voiced frames each tracker keeps. `evaluate_singer.CACHE_NAME` gives each tracker's version its own name in `out/pitch_cache/`, so a changed tracker never reads stale contours (the old `yin` contours are `yin-strict`'s).
+
 RMVPE, PESTO, CREPE tiny, SwiftF0 and YIN (the algorithm and settings of `src/engine/pitch-track.js`) on 60 excerpts with exactly known pitch, in three conditions: `mixture`, as published (with accompaniment); `clean`, a synthetic solo voice on the same pitch over a tanpura 10 dB down (the drone from a speaker); `solo`, the same voice with no drone (the drone in earphones). It reports the usual raw pitch accuracy and, for the coach, the error on held notes and on gamaka movement. Results are saved after each excerpt (`out/pitch_bench.json.rows.jsonl`), so an interrupted run resumes; `--conditions` and `--trackers` choose what to run, and CREPE full (`crepe-full`) is left to a GPU. Written up in section 10.4 of the research document: RMVPE for research, YIN in the app with the drone in earphones. CREPE runs on the GPU when PyTorch sees one.
 
 ## 7. Checks on real audio
