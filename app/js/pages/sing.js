@@ -8,9 +8,13 @@
    v0.12, take review: when a take ends (or a recording is opened), the whole take is read in a worker (app/js/take-worker.js):
    held notes outside the raga, swaras touched in passing (Mayamalavagowla only), phrases the raga contrast model flags
    (experimental, section 10.10), and how much of the singing sits on the raga's swaras. Each flag can be heard again; the
-   take is kept in this page only, and is gone when the page closes. */
+   take is kept in this page only, and is gone when the page closes.
+   v0.12, practice at a moment: for a held swara or a turn outside the raga, "Hear the difference" plays what was sung and
+   the raga's nearest swara (at concert singers' middle, where measured) over the drone, and "Sing it again" listens to a
+   short retake and reads it with the same held-note rule. "Where you hold each swara" sets the take's held swaras against
+   concert singers' in the review. */
 import { PitchFollower, medianSmooth, heldNotes, readHeld, POSITION_NAMES } from '/engine/pitch-track.js';
-import { droneFor, audioNow, saHz, settings, setSetting, SA, stop as stopAudio } from '../audio.js';
+import { droneFor, cueNote, audioNow, saHz, settings, setSetting, SA, stop as stopAudio } from '../audio.js';
 import { pageHead, esc, $, ragaPicker } from '../ui.js';
 
 const PAGE_SECONDS = 12;          // the width of one page of the line
@@ -19,6 +23,9 @@ const HEARD = 0.004;              // RMS under which a frame is silence, whateve
 const MAX_TAKE = 20 * 60 * 100;   // frames kept for review: 20 minutes
 const MAX_FILE_SECONDS = 600;     // the longest stretch of an opened recording that is read
 const MIN_REVIEW = 3;             // seconds of voice before a take is reviewed
+const RETAKE_SECONDS = 8;         // how long a retake listens
+const RETAKE_LEAD = 1.6;          // s before it listens: the raga's swara is played once
+const INTON_SPAN = 60;            // cents either side of a swara drawn in "Where you hold each swara"
 
 export function mount(root, meta) {
   const ragas = meta.ragas;
@@ -26,6 +33,7 @@ export function mount(root, meta) {
   let alive = true, running = false, stream = null, node = null, src = null, sink = null, stopDrone = () => {}, raf = 0, lastDraw = 0;
   let follower = null, page = 0, frames = [], heard = [], base = null, dirty = false, startedAt = 0;
   let takeT = [], takeHz = [], recorder = null, chunks = [], audioUrl = null, worker = null, asked = 0, lastInput = null, rv = null, picked = -1;
+  let retaking = null, timers = [], stopCue = () => {};
   const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   root.innerHTML = '<div class="wrap sing">' + pageHead({ title: 'Sing and see', lead: 'Sing with the drone and watch your pitch drawn across the raga’s swaras. When you stop, the whole take is read back to you: every moment worth listening to again, and how much of your singing sits on the raga’s swaras. The sound stays in this browser: nothing is uploaded.' }) +
@@ -44,8 +52,12 @@ export function mount(root, meta) {
     '<figcaption class="hint">Marked in the take: a held swara the raga does not use (block), a swara touched in passing (ring), a phrase the phrase check flags (band along the top). Click a moment to hear it.</figcaption></figure>' +
     '<audio id="s-rv-audio" controls preload="metadata" hidden></audio>' +
     '<figure class="sing-view sing-rv-zoom" id="s-rv-zoom" hidden><canvas id="s-rv-zcanvas" aria-label="A close-up of the chosen moment"></canvas><figcaption class="hint" id="s-rv-zcap"></figcaption></figure>' +
+    '<div class="sing-rv-act" id="s-rv-act" hidden><button class="btn" id="s-rv-hear">Hear the difference</button><button class="btn" id="s-rv-again">Sing it again</button>' +
+    '<p class="sing-rv-out" id="s-rv-out" aria-live="polite"></p></div>' +
+    '<figure class="sing-view sing-rv-rfig" id="s-rv-rfig" hidden><canvas id="s-rv-rcanvas" aria-label="Your retake on the raga’s swaras"></canvas><figcaption class="hint" id="s-rv-rcap">Your retake.</figcaption></figure>' +
     '<div class="sing-rv-cols"><div><h3>Moments to listen to</h3><ol class="sing-rv-flags" id="s-rv-flags"></ol><p class="muted" id="s-rv-note"></p></div>' +
-    '<div><h3>Where your voice spent its time</h3><div class="sing-bars" id="s-rv-swaras"></div><p id="s-rv-match"></p></div></div></section>' +
+    '<div><h3>Where your voice spent its time</h3><div class="sing-bars" id="s-rv-swaras"></div><p id="s-rv-match"></p>' +
+    '<h3 class="sing-int-h">Where you hold each swara</h3><div class="sing-int" id="s-rv-inton"></div><p class="muted" id="s-rv-inton-note"></p></div></div></section>' +
     '<section class="sing-held" aria-live="polite"><h2>Held notes outside the raga</h2><div id="s-held"><p class="muted">None yet.</p></div>' +
     '<p class="muted">A note held for 0.15 seconds or more, within 35 cents of a swara the raga does not use. A mark is a question to listen for, not a verdict.</p></section>' +
     '<section class="sing-held sing-inton" aria-live="polite"><h2>Where you hold the swaras</h2><div id="s-inton"></div></section></div>';
@@ -241,7 +253,7 @@ export function mount(root, meta) {
     $('#s-cap', root).textContent = sung >= 0.3 || heard.length ? 'Stopped after ' + Math.round((performance.now() - startedAt) / 1000) + ' seconds. The last page stays until you start again.' : 'Nothing was heard. Check that the right microphone is chosen, and sing a little louder.';
     if (takeHz.filter(v => v > 0).length * 0.01 >= MIN_REVIEW) review({ live: true, times: Float64Array.from(takeT), hz: Float64Array.from(takeHz), sa: saHz() });
   }
-  $('#s-go', root).onclick = () => { if (running) finish(); else { stopAudio(); start(); } };
+  $('#s-go', root).onclick = () => { if (running) finish(); else { if (retaking) retaking.done(); quiet(); start(); } };
 
   /* ---- a recording from the singer's disk, read in this browser ---- */
   $('#s-file', root).onchange = async e => {
@@ -298,7 +310,8 @@ export function mount(root, meta) {
   }
   function renderReview() {
     if (!rv) return;
-    $('#s-rv-zoom', root).hidden = true;
+    if (retaking) retaking.done();
+    $('#s-rv-zoom', root).hidden = true; $('#s-rv-act', root).hidden = true; $('#s-rv-rfig', root).hidden = true;
     const held = rv.flags.filter(f => f.source === 'rule').length, turns = rv.flags.filter(f => f.source === 'turn').length, phrases = rv.flags.filter(f => f.source === 'model').length;
     const pct = Math.round(rv.fit * 100), parts = [held + ' held ' + (held === 1 ? 'note' : 'notes') + ' outside the raga'];
     if (rv.turnsOn) parts.push(turns + ' ' + (turns === 1 ? 'swara' : 'swaras') + ' touched in passing');
@@ -324,7 +337,7 @@ export function mount(root, meta) {
     $('#s-rv-match', root).innerHTML = m.length ? 'By its swaras alone, this take is closest to <b>' + esc(m[0].ids.slice(0, 3).map(ragaName).join(', ')) + '</b>' + (m[0].ids.length > 3 ? ' and ' + (m[0].ids.length - 3) + ' more with the same swaras' : '') + '.' +
       (rv.match.tied ? ' <span class="muted">Tied with ' + esc(m[1].ids.slice(0, 2).map(ragaName).join(', ')) + ': the swaras alone cannot tell them apart.</span>' : '') +
       ' <span class="muted">A guide: a swara sung only with gamaka can sit off its place.</span>' : '<span class="muted">Sing a little longer to see which ragas these swaras fit.</span>';
-    heard = rv.notes; listHeld(); listInton();
+    heard = rv.notes; listHeld(); listInton(); renderInton();
     drawReview();
   }
   /* the take (or the part of it from t0 to t1) on the raga's swaras, with its flags; `close` draws the close-up */
@@ -386,8 +399,158 @@ export function mount(root, meta) {
     $('#s-rv-flags', root).querySelectorAll('li').forEach((li, k) => { if (k === i) li.setAttribute('aria-current', 'true'); else li.removeAttribute('aria-current'); });
     const zoom = $('#s-rv-zoom', root); zoom.hidden = false;
     $('#s-rv-zcap', root).innerHTML = 'Close-up at ' + mmss(f.start) + ': ' + describe(f);
+    const act = $('#s-rv-act', root), swara = f.source !== 'model' && !Number.isNaN(f.cents);
+    act.hidden = !swara; $('#s-rv-out', root).innerHTML = ''; $('#s-rv-rfig', root).hidden = true;
+    if (swara) {
+      const ts = targets(f), names = ts.map(k => label(pcOf(k))).join(' or ');
+      $('#s-rv-hear', root).setAttribute('aria-label', 'Hear ' + f.what + ', then ' + raga.name + '’s ' + names + ', over the drone');
+      $('#s-rv-again', root).setAttribute('aria-label', 'Sing this moment again: ' + names + ' instead of ' + f.what);
+    }
     drawReview();
     if (audio.src) { audio.currentTime = Math.max(0, f.start - 1); audio.play().catch(() => {}); }
+  }
+
+  /* ---- practice at a moment: hear the difference, and sing it again ---- */
+  const pcOf = k => ((k % 12) + 12) % 12;
+  const signed = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(Math.round(v));
+  /* the raga's swaras nearest the one sung, as semitones above Sa in the octave it was sung in (two when it lies
+     halfway, as M2 between M1 and P in Mayamalavagowla) */
+  function targets(f) {
+    const k = Math.round(f.cents / 100), pc = pcOf(k);
+    let best = 13, out = [];
+    for (const p of positions()) for (const d of [p - pc, p - pc + 12, p - pc - 12]) {
+      const a = Math.abs(d);
+      if (a === 0) continue;
+      if (a < best) { best = a; out = [k + d]; } else if (a === best && !out.includes(k + d)) out.push(k + d);
+    }
+    return out.sort((a, b) => a - b);
+  }
+  /* where to sound a swara: concert singers' middle for it where the profile measured one, else equal temperament */
+  const swaraCents = k => { const m = measured().get(pcOf(k)); return k * 100 + (m ? m.median : 0); };
+  function later(fn, ms) { const id = setTimeout(() => { timers = timers.filter(x => x !== id); if (alive) fn(); }, ms); timers.push(id); }
+  function quiet() {
+    timers.forEach(clearTimeout); timers = []; stopCue(); stopCue = () => {};
+    try { audio.pause(); } catch (e) { /* gone */ }
+    stopAudio();
+  }
+  function hear() {
+    const f = rv && rv.flags[picked];
+    if (!f || retaking) return;
+    quiet();
+    const ts = targets(f), per = 1.3, gap = 0.3, seq = [f.cents].concat(ts.map(swaraCents));
+    stopCue = droneFor(0.5 + seq.length * (per + gap) + 0.4);
+    seq.forEach((c, i) => later(() => cueNote(c / 100, per), 500 + i * (per + gap) * 1000));
+    later(() => { stopCue(); stopCue = () => {}; }, (0.5 + seq.length * (per + gap) + 0.4) * 1000);
+    const m = ts.map(k => '<b class="ok">' + esc(label(pcOf(k))) + '</b>' + (measured().get(pcOf(k)) ? ' <span class="muted">(where concert singers hold it, ' + signed(measured().get(pcOf(k)).median) + ' cents)</span>' : '')).join(', then ');
+    $('#s-rv-out', root).innerHTML = 'Over the drone: what you sang, <b>' + esc(f.what) + '</b> <span class="muted">(' + signed(f.cents - Math.round(f.cents / 100) * 100) + ' cents)</span>, then ' + esc(raga.name) + '’s ' + m + '.';
+  }
+
+  async function again() {
+    const f = rv && rv.flags[picked];
+    if (!f) return;
+    if (retaking) { retaking.done(); return; }
+    const out = $('#s-rv-out', root);
+    if (running) { out.textContent = 'Stop the take first.'; return; }
+    quiet();
+    const btn = $('#s-rv-again', root), ts = targets(f);
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { out.textContent = 'This browser cannot listen to the microphone.'; return; }
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }); }
+    catch (e) { out.textContent = e.name === 'NotAllowedError' ? 'The browser was not allowed to use the microphone.' : 'No microphone could be opened: ' + e.message; return; }
+    if (!alive) { stream.getTracks().forEach(t => t.stop()); return; }
+    const { ctx: ac } = audioNow();
+    if (ac.state === 'suspended') await ac.resume();
+    const fol = new PitchFollower(ac.sampleRate), sa = saHz(), fr = [];
+    const srcN = ac.createMediaStreamSource(stream), proc = ac.createScriptProcessor(2048, 1, 1), mute = ac.createGain();
+    mute.gain.value = 0;
+    // the raga's swara once (when there is one nearest), then listen; the drone runs through both
+    stopCue = $('#s-drone', root).checked ? droneFor(RETAKE_LEAD + RETAKE_SECONDS + 0.5) : () => {};
+    if (ts.length === 1) cueNote(swaraCents(ts[0]) / 100, 1.2);
+    out.innerHTML = ts.length === 1 ? 'Listen: ' + esc(raga.name) + '’s <b class="ok">' + esc(label(pcOf(ts[0]))) + '</b>. Then sing the phrase again.' : 'Sing the phrase again, with ' + ts.map(k => '<b class="ok">' + esc(label(pcOf(k))) + '</b>').join(' or ') + ' where you sang ' + esc(f.what) + '.';
+    btn.textContent = 'Done'; btn.dataset.playing = '';
+    let ended = false, told = false, heardFor = 0;
+    const done = () => {
+      if (ended) return; ended = true; retaking = null;
+      try { proc.onaudioprocess = null; proc.disconnect(); srcN.disconnect(); mute.disconnect(); } catch (e) { /* gone */ }
+      stream.getTracks().forEach(t => t.stop());
+      stopCue(); stopCue = () => {};
+      if (!alive) return;
+      btn.textContent = 'Sing it again'; delete btn.dataset.playing;
+      readRetake(f, ts, fr);
+    };
+    retaking = { done };
+    proc.onaudioprocess = e => {
+      const x = e.inputBuffer.getChannelData(0);
+      let p = 0; for (let i = 0; i < x.length; i++) p += x[i] * x[i];
+      const rms = Math.sqrt(p / x.length);
+      for (const q of fol.push(x)) {
+        if (q.t < RETAKE_LEAD) continue;   // the cue, not the singer
+        fr.push({ t: q.t - RETAKE_LEAD, c: q.hz > 0 && rms > HEARD ? 1200 * Math.log2(q.hz / sa) : NaN });
+      }
+      heardFor += x.length / ac.sampleRate;
+      if (!told && heardFor >= RETAKE_LEAD) { told = true; out.innerHTML += ' <span class="muted">Listening for ' + RETAKE_SECONDS + ' seconds.</span>'; }
+      if (heardFor >= RETAKE_LEAD + RETAKE_SECONDS) done();
+    };
+    srcN.connect(proc); proc.connect(mute); mute.connect(ac.destination);
+    later(() => { if (retaking && retaking.done === done) done(); }, (RETAKE_LEAD + RETAKE_SECONDS + 1.5) * 1000);   // if the microphone goes quiet
+  }
+
+  /* the retake, read with the same held-note rule as the take */
+  function readRetake(f, ts, fr) {
+    const out = $('#s-rv-out', root), times = fr.map(q => q.t), cents = medianSmooth(fr.map(q => q.c));
+    const sung = cents.filter(c => !Number.isNaN(c)).length * 0.01;
+    if (sung < 0.5) { out.textContent = 'Nothing was heard. Check the microphone, and sing a little louder.'; return; }
+    const read = readHeld(heldNotes(times, cents), positions());
+    const foreign = read.filter(n => n.flag === 'foreign'), same = foreign.filter(n => n.name === f.what);
+    const want = new Set(ts.map(pcOf)), on = read.filter(n => n.inRaga && want.has(n.pc) && n.end - n.start >= 0.15);
+    let msg;
+    if (same.length) msg = '<b>' + esc(f.what) + '</b> held again, ' + same.map(n => (n.end - n.start).toFixed(2) + ' s').join(', ') + '. Hear the difference, and try once more.';
+    else if (foreign.length) msg = 'No ' + esc(f.what) + ' this time, but <b>' + esc([...new Set(foreign.map(n => n.name))].join(', ')) + '</b> held outside the raga.';
+    else msg = '<span class="ok">No held note outside the raga this time.</span>';
+    if (on.length) {
+      const devs = on.map(n => n.dev).sort((a, b) => a - b), mid = devs[devs.length >> 1], pc = on[0].pc, m = measured().get(pc);
+      msg += ' ' + esc(label(pc)) + ' held ' + on.length + (on.length === 1 ? ' time' : ' times') + ', at ' + signed(mid) + ' cents' + (m ? ' <span class="muted">(concert singers ' + signed(m.q25) + ' to ' + signed(m.q75) + ')</span>' : '') + '.';
+    }
+    out.innerHTML = msg;
+    const fig = $('#s-rv-rfig', root); fig.hidden = false;
+    drawRetake(times, cents, foreign, f);
+  }
+  function drawRetake(times, cents, foreign, f) {
+    const cv = $('#s-rv-rcanvas', root), cx = cv.getContext('2d'), { w, h } = size(cv, cx), left = 52;
+    const oct = Math.floor(Math.round(f.cents / 100) / 12), lo = oct * 1200 + SPAN[0], hi = oct * 1200 + SPAN[1];
+    cx.clearRect(0, 0, w, h);
+    const y = grid(cx, w, h, lo, hi, oct, left), x = t => left + t / RETAKE_SECONDS * (w - left - 8);
+    cx.strokeStyle = token('--fg'); cx.lineWidth = 2; cx.lineJoin = 'round'; cx.lineCap = 'round';
+    cx.beginPath();
+    let pen = false;
+    for (let i = 0; i < times.length; i++) {
+      const c = cents[i];
+      if (Number.isNaN(c) || c < lo - 300 || c > hi + 300) { pen = false; continue; }
+      if (pen) cx.lineTo(x(times[i]), y(c)); else { cx.moveTo(x(times[i]), y(c)); pen = true; }
+    }
+    cx.stroke();
+    cx.fillStyle = token('--bad'); cx.font = '600 13px "Hind Madurai", system-ui, sans-serif'; cx.textBaseline = 'middle';
+    foreign.forEach(n => { cx.fillRect(x(n.start) - 1, y(n.cents) - 5, Math.max(4, x(n.end) - x(n.start) + 2), 10); cx.fillText(n.name, x(n.start), y(n.cents) - 16); });
+  }
+  $('#s-rv-hear', root).onclick = hear;
+  $('#s-rv-again', root).onclick = again;
+
+  /* ---- where the take holds each swara, against concert singers ---- */
+  function renderInton() {
+    const box = $('#s-rv-inton', root), note = $('#s-rv-inton-note', root), inton = measured(), byPc = new Map();
+    rv.notes.filter(n => n.inRaga && n.end - n.start >= 0.15).forEach(n => { if (!byPc.has(n.pc)) byPc.set(n.pc, []); byPc.get(n.pc).push(n.dev); });
+    if (!byPc.size) { box.innerHTML = ''; note.textContent = 'No swara was held long enough to place.'; return; }
+    const pos = v => (50 + 50 * Math.max(-INTON_SPAN, Math.min(INTON_SPAN, v)) / INTON_SPAN).toFixed(1) + '%';
+    const q = (a, p) => a[Math.min(a.length - 1, Math.floor(p * a.length))];
+    box.innerHTML = raga.swaras.filter(sw => byPc.has(sw.pc)).map(sw => {
+      const d = byPc.get(sw.pc).sort((a, b) => a - b), mid = q(d, 0.5), m = inton.get(sw.pc);
+      const mine = d.length >= 3 ? '<span class="sing-int-mine" style="left:' + pos(q(d, 0.25)) + ';right:calc(100% - ' + pos(q(d, 0.75)) + ')"></span>' : '';
+      const con = m ? '<span class="sing-int-con" style="left:' + pos(m.q25) + ';right:calc(100% - ' + pos(m.q75) + ')"></span><span class="sing-int-cmed" style="left:' + pos(m.median) + '"></span>' : '';
+      const off = m && (mid < m.q25 || mid > m.q75);
+      const say = 'you ' + signed(mid) + ' cents over ' + d.length + (d.length === 1 ? ' hold' : ' holds') + (m ? '; concert singers ' + signed(m.median) + ', middle half ' + signed(m.q25) + ' to ' + signed(m.q75) : '');
+      return '<div class="sing-int-row' + (off ? ' off' : '') + '"><span class="sing-bar-lab">' + esc(sw.t) + '</span><span class="sing-int-track" title="' + esc(say) + '"><span class="sing-int-zero"></span>' + con + mine + '<span class="sing-int-you" style="left:' + pos(mid) + '"></span></span><span class="sing-int-val">' + signed(mid) + '</span><span class="sr-only">' + esc(say) + '</span></div>';
+    }).join('');
+    note.textContent = (inton.size ? 'The band is where concert singers hold each swara (the middle half of their held notes in 12 recordings of ' + raga.name + '), the tick their middle; the square is the middle of your holds, the line under it the middle half when there are three or more. ' : 'Concert measurements are shown for Mayamalavagowla, Mohanam, Kharaharapriya and Kalyani; here, only your holds. ') + 'Cents from the equal-tempered swara above your Sa, ' + INTON_SPAN + ' either side. A guide to listen against, not a rule.';
   }
   rvCanvas.onclick = e => {
     if (!rv) return;
@@ -405,6 +568,8 @@ export function mount(root, meta) {
   drawNow(); listInton();
   return () => {
     alive = false; release(); window.removeEventListener('resize', onResize);
+    if (retaking) retaking.done();
+    timers.forEach(clearTimeout); timers = []; stopCue();
     if (worker) worker.terminate();
     audio.ontimeupdate = audio.onseeked = null;
     try { audio.pause(); } catch (e) { /* gone */ }
