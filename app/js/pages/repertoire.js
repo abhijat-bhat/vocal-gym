@@ -8,16 +8,20 @@
    sings their version; each change goes in a log, on the composition's page and at #/repertoire/changes, that
    can be stepped through and undone. #/repertoire/<id>/change/<n> opens a composition at one change.
    v0.9.5: a line the octave checks flag carries a "check octave" tag with a suggested fix, one click away. The swaras
-   stay as written until the singer takes it. The editor states the notation's rules and warns about what it may not stop. */
+   stay as written until the singer takes it. The editor states the notation's rules and warns about what it may not stop.
+   v0.12: chords for an accompanist above the swaras (the engine's chords module): only the raga's own swaras, one per
+   anga or per cycle, worked out with Sa = C and written in the player's Sa, and played under the melody on a grand piano
+   (audio.js, chordsPlay). */
 import { api } from '../api.js';
-import { toggle, pitchedJob, stop, isPlaying } from '../audio.js';
+import { toggle, pitchedJob, stop, isPlaying, settings, onSettings, SA } from '../audio.js';
 import { esc, $, $$, pageHead, transport, seg, toast, errorCard, explain, plural, ARROW, BACK } from '../ui.js';
 import { getUser, refreshUser, userKnown, getRun, startRun } from '../session.js';
-import { parseCell, ragaOf, talaOf, playPlan, cleanCell, cleanLine, applyEdits, cycleGap, offCycle, sustainText, sustainLayout, octaveChecks, notesOutside, allowedNotes, lineText } from '/engine/repertoire.js';
+import { parseCell, ragaOf, talaOf, playPlan, cleanCell, cleanLine, applyEdits, cycleGap, offCycle, isLink, sustainText, sustainLayout, octaveChecks, notesOutside, allowedNotes, lineText } from '/engine/repertoire.js';
+import { harmonise, chordsIn, chordName, chordSpelling, chordVoicing } from '/engine/chords.js';
 
 let INDEX = null;
 const CACHE = new Map();
-const S = { q: '', type: '', raga: '', tala: '', composer: '', language: '', sort: 'name', shown: 60, speed: 1, sahitya: true };
+const S = { q: '', type: '', raga: '', tala: '', composer: '', language: '', sort: 'name', shown: 60, speed: 1, sahitya: true, chords: false, chordsPer: 'anga', chordSound: 'piano' };
 const RECENT = 'vg-rep-recent';
 const readRecent = () => { try { return JSON.parse(localStorage.getItem(RECENT) || '[]'); } catch (e) { return []; } };
 const remember = id => { try { localStorage.setItem(RECENT, JSON.stringify([id].concat(readRecent().filter(x => x !== id)).slice(0, 8))); } catch (e) { /* not kept */ } };
@@ -309,7 +313,8 @@ async function showComposition(root, id, jumpTo) {
       '<div class="step"><div class="step-h"><span class="n">3</span><h3>Practise it</h3></div><p class="hint muted" style="margin-top:0">Time it as a practice session, or keep it in a routine. Either way it goes into your practice log.</p>' +
         '<div class="rp-acts"><button type="button" class="btn small" id="rp-session">Start a session</button><button type="button" class="btn small ghost" id="rp-addr">Add to a routine</button></div><div id="rp-routine"></div></div>' +
       '<div class="step"><div class="step-h"><span class="n">4</span><h3>The raga</h3></div><div id="rp-ragas"></div></div>' +
-      '<div class="step"><div class="step-h"><span class="n">5</span><h3>Correct the notation</h3></div><p class="hint muted" style="margin-top:0">Found a slip? Change a line in your own copy. The app then sings your version, and every change goes in a log you can step through and undo.</p>' +
+      '<div class="step"><div class="step-h"><span class="n">5</span><h3>Chords</h3></div><div class="field" style="margin-top:0"><label class="toggle"><input type="checkbox" id="rp-chords"> Show chords above the swaras</label></div><div id="rp-chordset"></div></div>' +
+      '<div class="step"><div class="step-h"><span class="n">6</span><h3>Correct the notation</h3></div><p class="hint muted" style="margin-top:0">Found a slip? Change a line in your own copy. The app then sings your version, and every change goes in a log you can step through and undo.</p>' +
         '<div class="rp-acts"><button type="button" class="btn small" id="rp-edit" aria-pressed="false">Edit the notation</button><a class="btn small ghost" href="#/repertoire/changes">All my changes</a></div><div id="rp-view" hidden></div></div>' +
     '</aside><section class="result" aria-live="polite">' +
       '<div class="card rp-player"><div id="rp-tr"></div><div class="rp-now" id="rp-now"></div>' + (talaNote ? explain(talaNote) : '') + '</div>' +
@@ -320,6 +325,41 @@ async function showComposition(root, id, jumpTo) {
   // the raga card(s)
   $('#rp-ragas').innerHTML = scales.map((sc, k) => '<div class="rp-raga"><b>' + esc(nice(k === 0 && c.raga ? c.raga : sc.name)) + '</b>' + (ragas[k] && ragas[k].twin ? '<span class="tag"> · gamaka from its profile</span>' : '') +
     '<div class="facts"><div><span class="k">Arohana</span><span class="scale">' + esc(scaleText(sc.aro)) + '</span></div><div><span class="k">Avarohana</span><span class="scale">' + esc(scaleText(sc.avaro)) + '</span></div></div>' + (sc.note ? '<p class="hint muted">' + esc(sc.note) + '</p>' : '') + (sc.was ? '<p class="hint muted">Corrected here. The source prints: ' + esc(sc.was) + '</p>' : '') + (sc.also && sc.also.length ? '<p class="hint muted">Also written in this raga: ' + esc(sc.also.join(' ')) + '.</p>' : '') + '</div>').join('') + (scaleNote ? '<p class="hint muted">' + scaleNote + '</p>' : '');
+
+  // chords for an accompanist: one chart per section, in C; named in the player's Sa where they are drawn
+  let chartOf = [];
+  const chordAt = new Map();   // "section:line:cell:tok" → the chord that starts there
+  const charts = () => {
+    chartOf = []; chordAt.clear();
+    if (!S.chords) return;
+    secs.forEach(s => {
+      if (!s.lines.length) return;
+      const raga = ragaOfSection(s), r = harmonise(s.lines, { raga, tala, unitsPerBeat: upbOf(s), per: S.chordsPer });
+      chartOf[s.i] = r;
+      // a chord is written where it changes, and again at the start of each line
+      const seen = new Set();
+      r.chords.forEach((ch, k) => {
+        if (!ch.at) return;
+        ch.k = k;
+        if (ch.change || !seen.has(ch.at.line)) chordAt.set(s.i + ':' + ch.at.line + ':' + ch.at.cell + ':' + ch.at.tok, ch);
+        seen.add(ch.at.line);
+      });
+    });
+  };
+  const spellOf = si => chordSpelling(ragaOfSection(secs[si]), settings.sa);
+  const nameOf = (si, ch) => chordName(ch, settings.sa, spellOf(si));
+  const chordTitle = (si, ch) => { const raga = ragaOfSection(secs[si]); return nameOf(si, ch) + ': ' + ch.tones.map(t => (raga.labels && raga.labels[t]) || '').filter(Boolean).join(' ') + (ch.fit < 0.3 ? '. The melody here sits loosely on any chord of the raga.' : ''); };
+  const chordHtml = (s, ch) => '<span class="rp-ch' + (ch && ch.fit < 0.3 ? ' loose' : '') + '"' + (ch ? ' data-sec="' + s.i + '" data-k="' + ch.k + '" title="' + esc(chordTitle(s.i, ch)) + '"' : '') + '>' + (ch ? esc(nameOf(s.i, ch)) : '') + '</span>';
+  const drawChordSet = () => {
+    const box = $('#rp-chordset');
+    if (!S.chords) { box.innerHTML = '<p class="hint muted">For a keyboard or guitar playing along. Carnatic music is not harmonised, so these are a suggestion drawn from the notation, using only the raga’s own swaras.</p>'; return; }
+    const sa = SA[settings.sa][0], as = ragas[0] ? chordSpelling(ragas[0], settings.sa).sa : sa;
+    box.innerHTML = '<div id="rp-chper" class="rp-chper"></div><span class="lab rp-chlab">Play them with the melody</span><div id="rp-chsnd"></div><p class="hint muted">In your Sa, ' + esc(sa) + (as !== sa ? ' (written ' + esc(as) + ', as the raga’s swaras spell it)' : '') + ': change it in the player and the chords follow. Worked out with Sa = C. Each chord holds only the raga’s swaras, and is chosen from the melody of its ' + (S.chordsPer === 'cycle' ? 'cycle' : 'anga') + '; a faint one fits the melody only loosely.</p>' +
+      scales.map((sc, k) => { const pal = ragas[k] ? chordsIn(ragas[k]) : [], sp = ragas[k] ? chordSpelling(ragas[k], settings.sa) : 'sharp'; return '<p class="rp-chpal"><span class="k">' + esc(nice(k === 0 && c.raga ? c.raga : sc.name)) + '</span> ' + pal.map(ch => esc(chordName(ch, settings.sa, sp))).join(' · ') + '</p>'; }).join('');
+    seg($('#rp-chper'), [{ v: 'anga', label: 'Each anga', sub: 'more changes' }, { v: 'cycle', label: 'Each cycle', sub: 'fewer' }], S.chordsPer, v => { S.chordsPer = v; drawChordSet(); drawBody(); if (sel) select(sel); });
+    seg($('#rp-chsnd'), [{ v: 'off', label: 'Silent', sub: 'read only' }, { v: 'piano', label: 'Grand piano', sub: 'struck' }], S.chordSound, v => { S.chordSound = v; if (sel) select(sel); });
+  };
+  drawChordSet();
 
   // the notation: every token gets a data-i; key "section:line:cell:tok" → data-i
   const idOf = new Map();
@@ -347,7 +387,8 @@ async function showComposition(root, id, jumpTo) {
       sustainLayout(toks, u, breakAt).forEach(col => {
         const pos = Math.round(col.from * 1000) / 1000, inCyc = cyc ? ((Math.floor(pos + 1e-6) % cyc) + cyc) % cyc : -1;
         const cls = 'rp-u' + (col.fast > 1 ? ' fast' + (col.fast > 2 ? ' x' + col.fast : '') : '') + (cyc && whole(pos) ? (inCyc === 0 ? ' sam' : angaAt.has(inCyc) ? ' a' : inCyc % upb === 0 ? ' b' : '') : '');
-        h += '<span class="' + cls + '"' + (col.fast === 1 && col.units > 1 ? ' style="--u:' + col.units + '"' : '') + '><span class="rp-sw">' + col.parts.map(p => {
+        const ch = S.chords ? col.parts.reduce((f, p) => f || p.toks.reduce((g, j) => g || chordAt.get(s.i + ':' + li + ':' + ci + ':' + j), null), null) : null;
+        h += '<span class="' + cls + '"' + (col.fast === 1 && col.units > 1 ? ' style="--u:' + col.units + '"' : '') + '>' + (S.chords ? chordHtml(s, ch) : '') + '<span class="rp-sw">' + col.parts.map(p => {
           const t = toks[p.toks[0]], n = nextId++;
           p.toks.forEach(j => idOf.set(s.i + ':' + li + ':' + ci + ':' + j, n));
           return '<i data-i="' + n + '"' + (t.s === ',' ? ' class="k"' : (asked.has(ci + ':' + p.toks[0]) ? ' class="rp-octmark"' : '') + ' title="' + esc(FULL[t.s] + (t.v ? ' ' + t.v : '') + (t.o > 0 ? ', upper octave' : t.o < 0 ? ', lower octave' : '')) + '"') + '>' + esc(p.text || glyph(t)) + '</i>';
@@ -357,7 +398,7 @@ async function showComposition(root, id, jumpTo) {
       });
       h += '</span>';
     });
-    const flag = l.link ? 'link' : l.at ? 'lead-in' : l.tail ? 'overlap' : '';
+    const flag = isLink(l, tala, upb) ? 'link' : l.at ? 'lead-in' : l.tail ? 'overlap' : '';
     const gap = offCycle(s.lines, li, tala, upb);
     return '<div class="rp-line nrow" data-s="' + s.i + '" data-l="' + li + '"' + (l.key ? ' data-key="' + esc(l.key) + '"' : '') + '><div class="rp-lh"><button type="button" class="iconbtn rp-loop" data-loop="' + s.i + ':' + li + '" aria-label="Loop this line" title="Loop this line"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.5M13 2v3h-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
       (editing && l.key ? '<button type="button" class="iconbtn rp-pen" data-edit="' + s.i + ':' + li + '" aria-label="Edit this line" title="Edit this line"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3 13l.7-3L10.5 3.2l2.3 2.3L6 12.3zM9.5 4.2l2.3 2.3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' : '') +
@@ -373,6 +414,7 @@ async function showComposition(root, id, jumpTo) {
   };
   const drawBody = () => {
     idOf.clear(); nextId = 0;
+    charts();
     $('#rp-body').innerHTML = secs.map(s => {
       const sc = scaleOfSection(s), showRaga = c.ragas.length > 1 && s.raga != null && fold(s.title) !== fold(sc.name);
       return '<div class="card rp-sec" id="rp-sec-' + s.i + '"><div class="card-h"><div><h2>' + esc(secName(s)) + '</h2>' +
@@ -417,8 +459,26 @@ async function showComposition(root, id, jumpTo) {
     const cycle = tala ? tala.total : 1, starts = tala ? plan.angaStarts : new Set([0]);
     return pitchedJob($('#rp-body'), plan.notes, plan.per, cycle, starts, {
       raga: raga && raga.twin ? raga.twin : null, scale: raga && raga.twin ? null : { name: sc.name || c.raga || 'Raga', aro: sc.aro, avaro: sc.avaro },
-      tempo: () => S.speed, offset: tala ? plan.offset : 0, cellOf: k => at[k], loop: x.l != null, follow: x.l == null, seed: 1 + x.s * 31 + (x.l || 0)
+      tempo: () => S.speed, offset: tala ? plan.offset : 0, cellOf: k => at[k], loop: x.l != null, follow: x.l == null, seed: 1 + x.s * 31 + (x.l || 0),
+      chords: () => chordPart(x, plan)
     });
+  };
+  /* the chart's chords as the player wants them: beats from the first note of what plays. A looped line takes the
+     section's chords over that line, so what sounds is what is written above it */
+  const chordPart = (x, plan) => {
+    const r = S.chords && S.chordSound !== 'off' ? chartOf[x.s] : null;
+    if (!r || !r.chords.length) return null;
+    let shift = r.offset / r.per, len = Infinity;
+    if (x.l != null) {
+      const a = r.tokens.find(t => t.line === x.l), b = a && plan.tokens.find(t => t.cell === a.cell && t.tok === a.tok);
+      if (!b) return null;
+      shift += a.from / r.per - b.from / plan.per;
+      len = plan.notes.reduce((n, k) => n + k.slots, 0) / plan.per;
+    }
+    const parts = r.chords.map(ch => ({ from: Math.max(0, ch.from / r.per - shift), to: Math.min(len, ch.to / r.per - shift), p: chordVoicing(ch), again: !ch.change }))
+      .filter(c => c.to - c.from > 1e-6);
+    if (parts.length) parts[0].again = false;
+    return { voice: S.chordSound, parts };
   };
   const play = () => { if (!job) return; if (!isPlaying(tr.btn)) toggle(tr.btn, job); };
 
@@ -428,6 +488,10 @@ async function showComposition(root, id, jumpTo) {
   seg($('#rp-speed'), [{ v: 0.5, label: '½', sub: 'slow' }, { v: 0.75, label: '¾', sub: 'steady' }, { v: 1, label: '1×', sub: 'the tempo' }], S.speed, v => { S.speed = v; if (sel) select(sel); });
   $('#rp-sah').checked = S.sahitya;
   $('#rp-sah').onchange = e => { S.sahitya = e.target.checked; drawBody(); if (sel) select(sel); };
+  $('#rp-chords').checked = S.chords;
+  $('#rp-chords').onchange = e => { S.chords = e.target.checked; drawChordSet(); drawBody(); if (sel) select(sel); };
+  // a new Sa in the player renames the chords where they stand, without stopping the music
+  const offSa = onSettings(k => { if (k !== 'sa' || !S.chords) return; drawChordSet(); $$('.rp-ch[data-sec]', root).forEach(el => { const ch = chartOf[+el.dataset.sec].chords[+el.dataset.k]; el.textContent = nameOf(+el.dataset.sec, ch); el.title = chordTitle(+el.dataset.sec, ch); }); });
   drawBody();
   if (sel) select(sel); else { $('#rp-now').innerHTML = '<span class="muted">This composition has no swara lines to play.</span>'; tr.btn.disabled = true; }
 
@@ -491,6 +555,7 @@ async function showComposition(root, id, jumpTo) {
   const octaveWhy = x => {
     const ch = x.changes[0], one = x.changes.length === 1, up = /'/.test(ch.now) && !/'/.test(ch.was) || /\./.test(ch.was) && !/\./.test(ch.now), said = [];
     if (x.checks.includes('spike')) said.push('The ' + ch.was + ' sits far from the swaras on both sides of it, and an octave ' + (up ? 'up' : 'down') + ' it would sit next to them.');
+    if (x.checks.includes('leap')) said.push('The ' + ch.was + ' sits more than an octave from the swaras on both sides of it. An octave ' + (up ? 'up' : 'down') + ' it is still a leap, but one a singer makes.');
     if (x.checks.includes('piece')) said.push('Elsewhere in this piece the same swaras read <code>' + esc(x.usually) + '</code>' + (x.times > 1 ? ' (' + x.times + ' times)' : '') + (one ? '.' : ', which these ' + x.changes.length + ' changes match.'));
     return said.join(' ');
   };
@@ -781,5 +846,5 @@ async function showComposition(root, id, jumpTo) {
       catch (e) { toast(e.message); }
     };
   };
-  return () => { stop(); tr.dispose(); };
+  return () => { stop(); tr.dispose(); offSa(); };
 }

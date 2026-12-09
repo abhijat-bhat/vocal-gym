@@ -28,6 +28,8 @@ var VGEngine = (() => {
     CHAKRA: () => CHAKRA,
     CHAKRA_MEANING: () => CHAKRA_MEANING,
     CHAPU: () => CHAPU,
+    CHORD_DEFAULTS: () => CHORD_DEFAULTS,
+    CHORD_KINDS: () => CHORD_KINDS,
     DEFJ: () => DEFJ,
     FAM: () => FAM,
     FAMILIAR: () => FAMILIAR,
@@ -79,6 +81,10 @@ var VGEngine = (() => {
     canonicalMotif: () => canonicalMotif,
     cellUnits: () => cellUnits,
     chakradarSolutions: () => chakradarSolutions,
+    chordName: () => chordName,
+    chordSpelling: () => chordSpelling,
+    chordVoicing: () => chordVoicing,
+    chordsIn: () => chordsIn,
     cleanCell: () => cleanCell,
     cleanLine: () => cleanLine,
     contourTime: () => contourTime,
@@ -97,9 +103,11 @@ var VGEngine = (() => {
     getSource: () => getSource,
     gridContour: () => gridContour,
     hamming: () => hamming,
+    harmonise: () => harmonise,
     heldNotes: () => heldNotes,
     holdNotes: () => holdNotes,
     idiomatic: () => idiomatic,
+    isLink: () => isLink,
     jathi: () => jathi,
     jathiToScript: () => jathiToScript,
     judgeJathi: () => judgeJathi,
@@ -118,6 +126,7 @@ var VGEngine = (() => {
     lineText: () => lineText,
     lineTokens: () => lineTokens,
     lineUnits: () => lineUnits,
+    linkFits: () => linkFits,
     loadModel: () => loadModel,
     makeProjector: () => makeProjector,
     matchRagas: () => matchRagas,
@@ -691,16 +700,16 @@ var VGEngine = (() => {
       if (walked.has(k)) return true;
       if (denied.has(k)) return false;
       if (raga.oneWay) {
-        const pc = mod12(a);
-        if (b > a ? !aroPC.has(pc) : !avPC.has(pc)) return false;
+        const pc2 = mod12(a);
+        if (b > a ? !aroPC.has(pc2) : !avPC.has(pc2)) return false;
       }
       return direct(a, b);
     };
     function candidates(lo, hi) {
       const out = [];
       for (let o = Math.floor(lo / 12) - 1; o <= Math.floor(hi / 12) + 1; o++)
-        unionPC.forEach((pc) => {
-          const p = pc + 12 * o;
+        unionPC.forEach((pc2) => {
+          const p = pc2 + 12 * o;
           if (p >= lo - 12 && p <= hi + 12) out.push(p);
         });
       return out.sort((a, b) => a - b);
@@ -3993,7 +4002,7 @@ var VGEngine = (() => {
     if (hi != null && !(hi > e && P.valid(hi, e))) hi = null;
     if (raga.krama || raga.deny || raga.oneWay) {
       const all = [];
-      for (let o = -2; o <= 3; o++) pcs.forEach((pc) => all.push(pc + 12 * o));
+      for (let o = -2; o <= 3; o++) pcs.forEach((pc2) => all.push(pc2 + 12 * o));
       const near = (list) => list.find((p) => inRange(p) && P.valid(p, e));
       if (lo == null) {
         const x = near(all.filter((p) => p < e && p >= e - 12).sort((a, b) => b - a));
@@ -4007,9 +4016,9 @@ var VGEngine = (() => {
     return { eduppu: e, lo: lo != null && inRange(lo) ? lo : null, hi: hi != null && inRange(hi) ? hi : null, inRange: inRange(e) };
   }
   function approachScore(e, cand, profile) {
-    const pc = mod12(cand.p), ep = mod12(e);
+    const pc2 = mod12(cand.p), ep = mod12(e);
     let F = 0;
-    if (profile && (profile.landing.includes(pc) || profile.nyasa.includes(pc))) F += 0.4;
+    if (profile && (profile.landing.includes(pc2) || profile.nyasa.includes(pc2))) F += 0.4;
     if (cand.approach === "above" && (ep === 0 || ep === 7)) F += 0.3;
     if (cand.approach === "below" && profile && profile.jiva.includes(ep)) F += 0.3;
     return F;
@@ -4219,7 +4228,7 @@ var VGEngine = (() => {
   var maxLeapFor = (T) => 7;
   function leapContext(profile, T, level) {
     const structural = /* @__PURE__ */ new Set([0, 7]);
-    if (profile) [profile.nyasa, profile.jiva, profile.landing].forEach((a) => (a || []).forEach((pc) => structural.add(pc)));
+    if (profile) [profile.nyasa, profile.jiva, profile.landing].forEach((a) => (a || []).forEach((pc2) => structural.add(pc2)));
     return { T, level, hard: level >= 2, maxLeap: level >= 2 ? maxLeapFor(T) : 12, structural, alpa: new Set(profile ? profile.alpa || [] : []), budget: leapBudget(T), regCap: T < 1 ? 9 : 12 };
   }
   var isLeap = (ia, ib) => Math.abs(ib - ia) >= 2;
@@ -4427,8 +4436,8 @@ var VGEngine = (() => {
     return f + h * (1 - u);
   }
   function focalCandidates(notes, profile, pcs) {
-    const want = new Set([0, 7].filter((pc) => pcs.includes(pc)));
-    if (profile) ["nyasa", "landing", "jiva"].forEach((k) => (profile[k] || []).forEach((pc) => want.add(pc)));
+    const want = new Set([0, 7].filter((pc2) => pcs.includes(pc2)));
+    if (profile) ["nyasa", "landing", "jiva"].forEach((k) => (profile[k] || []).forEach((pc2) => want.add(pc2)));
     const bad = new Set(profile ? (profile.alpa || []).concat(profile.avoidLanding || [], profile.notNyasa || []) : []);
     return notes.filter((p) => want.has(mod12(p)) && !bad.has(mod12(p)) && p >= -3 && p <= 17);
   }
@@ -4498,8 +4507,8 @@ var VGEngine = (() => {
     const Pj = makeProjector(raga);
     const pcs = Array.from(new Set(raga.aro.concat(raga.avaro).map(mod12))).sort((a, b) => a - b);
     const notes = [];
-    for (let oct = -1; oct <= 1; oct++) pcs.forEach((pc) => {
-      const p = pc + 12 * oct;
+    for (let oct = -1; oct <= 1; oct++) pcs.forEach((pc2) => {
+      const p = pc2 + 12 * oct;
       if (p >= KALPANA_RANGE[0] && p <= KALPANA_RANGE[1]) notes.push(p);
     });
     notes.sort((a, b) => a - b);
@@ -4886,10 +4895,10 @@ var VGEngine = (() => {
       cn.forEach((n) => {
         end += n.dur;
         if (n.dur >= 2) {
-          const pc = mod12(n.p);
-          held.push([end, pc]);
-          if (restBad.has(pc)) F -= 0.4;
-          if (alpa.has(pc)) F -= 0.3;
+          const pc2 = mod12(n.p);
+          held.push([end, pc2]);
+          if (restBad.has(pc2)) F -= 0.4;
+          if (alpa.has(pc2)) F -= 0.3;
         }
       });
       F += Math.min(0.4, 0.2 * ps.filter((p) => jiva.has(mod12(p))).length);
@@ -4910,8 +4919,8 @@ var VGEngine = (() => {
       }
       if (c.len % per === 0) F += 0.4;
       else if (per > 1) N += 0.4;
-      for (const [end, pc] of src.held) {
-        if (landing.has(pc) && (curPh + end) % per === 0) F += 0.6;
+      for (const [end, pc2] of src.held) {
+        if (landing.has(pc2) && (curPh + end) % per === 0) F += 0.6;
         else N += 0.3;
       }
       F -= 0.06 * Math.abs(src.avg - centre);
@@ -5235,8 +5244,8 @@ var VGEngine = (() => {
     const startPitch = o.startPitch == null ? 0 : o.startPitch, e = o.eduppuPitch;
     const pcs = Array.from(new Set(raga.aro.concat(raga.avaro).map(mod12))).sort((a, b) => a - b);
     const notes = [];
-    for (let oct = -1; oct <= 1; oct++) pcs.forEach((pc) => {
-      const p = pc + 12 * oct;
+    for (let oct = -1; oct <= 1; oct++) pcs.forEach((pc2) => {
+      const p = pc2 + 12 * oct;
       if (p >= KALPANA_RANGE[0] && p <= KALPANA_RANGE[1]) notes.push(p);
     });
     notes.sort((a, b) => a - b);
@@ -5290,7 +5299,7 @@ var VGEngine = (() => {
     if (digit && VARIANT[L + digit] != null) return VARIANT[L + digit];
     if (L === "S" || L === "P") return BASE[L];
     const pcs = Array.from(new Set(raga.aro.concat(raga.avaro).map(mod12))).sort((a, b) => a - b);
-    const own = raga.labels ? pcs.filter((pc) => String(raga.labels[pc] || "").toUpperCase().startsWith(L)) : [];
+    const own = raga.labels ? pcs.filter((pc2) => String(raga.labels[pc2] || "").toUpperCase().startsWith(L)) : [];
     return own.length ? own[0] : BASE[L];
   }
   function parseSwaras(text, raga) {
@@ -5547,8 +5556,8 @@ var VGEngine = (() => {
     const D = dial(opts.T == null ? 0.8 : opts.T), c = D.c, Pj = makeProjector(raga), profile = getProfile(raga);
     const pcs = Array.from(new Set(raga.aro.concat(raga.avaro).map(mod12))).sort((a, b) => a - b);
     const notes = [];
-    for (let o = -1; o <= 1; o++) pcs.forEach((pc) => {
-      const p = pc + 12 * o;
+    for (let o = -1; o <= 1; o++) pcs.forEach((pc2) => {
+      const p = pc2 + 12 * o;
       if (p >= KALPANA_RANGE[0] && p <= KALPANA_RANGE[1]) notes.push(p);
     });
     notes.sort((a, b) => a - b);
@@ -6030,7 +6039,7 @@ var VGEngine = (() => {
     const S = rhythmPhrases(template);
     if (S.error) return { error: S.error, code: "bad-rhythm" };
     const { R, phrases: ph, families: fams } = S, profile = getProfile(raga), D = dial(opts.T == null ? 0.8 : opts.T);
-    const lab = (pc) => raga.labels && raga.labels[mod12(pc)] || String(mod12(pc));
+    const lab = (pc2) => raga.labels && raga.labels[mod12(pc2)] || String(mod12(pc2));
     const sw = (p) => lab(p) + (p >= 24 ? "''" : p >= 12 ? "'" : p < 0 ? "." : "");
     const list = (pcs, none) => pcs && pcs.length ? pcs.map(lab).join(", ") : none;
     let landing;
@@ -6753,11 +6762,11 @@ var VGEngine = (() => {
     return rest.concat(sus).sort((a, b) => a.start - b.start);
   }
   function positionOf(cents2) {
-    const k = Math.round(cents2 / 100), pc = (k % 12 + 12) % 12;
-    return { octave: Math.floor(k / 12), pc, dev: cents2 - 100 * k, name: POSITION_NAMES[pc] };
+    const k = Math.round(cents2 / 100), pc2 = (k % 12 + 12) % 12;
+    return { octave: Math.floor(k / 12), pc: pc2, dev: cents2 - 100 * k, name: POSITION_NAMES[pc2] };
   }
-  function readHeld(notes, positions, opts) {
-    const o = { ...HELD_DEFAULTS, ...opts || {} }, allowed = new Set([...positions].map((p) => (p % 12 + 12) % 12));
+  function readHeld(notes, positions2, opts) {
+    const o = { ...HELD_DEFAULTS, ...opts || {} }, allowed = new Set([...positions2].map((p) => (p % 12 + 12) % 12));
     return notes.map((nt) => {
       const p = positionOf(nt.cents), long = nt.end - nt.start >= o.minHold, inRaga = allowed.has(p.pc);
       const flag = !long || inRaga ? null : Math.abs(p.dev) <= (nt.sustained ? o.sustainMargin : o.margin) ? "foreign" : "between";
@@ -6904,12 +6913,12 @@ var VGEngine = (() => {
     }
     return out;
   }
-  function turnFlags(c, positions, opts) {
-    const o = { ...TURN_DEFAULTS, grid: MODEL_INPUT.grid, ...opts || {} }, allowed = new Set([...positions].map((p) => (p % 12 + 12) % 12)), out = [];
+  function turnFlags(c, positions2, opts) {
+    const o = { ...TURN_DEFAULTS, grid: MODEL_INPUT.grid, ...opts || {} }, allowed = new Set([...positions2].map((p) => (p % 12 + 12) % 12)), out = [];
     for (const [a, b, m] of turningPoints(c, o)) {
-      const d = (b - a + 1) * o.grid, k = Math.round(m / 100), pc = (k % 12 + 12) % 12, dev = m - 100 * k;
-      if (o.dwell <= d && d < o.minHold && !allowed.has(pc) && Math.abs(dev) <= o.margin) {
-        out.push({ start: a * o.grid, end: b * o.grid + o.grid, source: "turn", kind: "turn", what: NAMES[pc], score: d });
+      const d = (b - a + 1) * o.grid, k = Math.round(m / 100), pc2 = (k % 12 + 12) % 12, dev = m - 100 * k;
+      if (o.dwell <= d && d < o.minHold && !allowed.has(pc2) && Math.abs(dev) <= o.margin) {
+        out.push({ start: a * o.grid, end: b * o.grid + o.grid, source: "turn", kind: "turn", what: NAMES[pc2], score: d });
       }
     }
     return out;
@@ -7007,8 +7016,8 @@ var VGEngine = (() => {
     }
     return time;
   }
-  function fitShare(time, positions) {
-    const allowed = new Set([...positions].map((p) => (p % 12 + 12) % 12));
+  function fitShare(time, positions2) {
+    const allowed = new Set([...positions2].map((p) => (p % 12 + 12) % 12));
     let on = 0, all = 0;
     time.forEach((s, p) => {
       all += s;
@@ -7512,8 +7521,8 @@ var VGEngine = (() => {
   var MID = 0.22;
   var plain = (id, why) => ({ onset: "none", body: "plain", exit: "none", src: id === "G1" ? "S198" : "S202", basis: "grammar", grammar: id, why });
   function swaraRule(ctx, sc, raga) {
-    const p = ctx.p, pc = mod12(p), name = swaraName2(raga, p);
-    if (pc === 0 || pc === 7) return plain("G1", (pc ? "P" : "S") + " is achala: held plain");
+    const p = ctx.p, pc2 = mod12(p), name = swaraName2(raga, p);
+    if (pc2 === 0 || pc2 === 7) return plain("G1", (pc2 ? "P" : "S") + " is achala: held plain");
     const upN = sc.step(p, 1), dnN = sc.step(p, -1), up = upN - p, dn = p - dnN;
     const nameOf = (q) => swaraName2(raga, q);
     const heading = ctx.next != null && ctx.next !== p ? Math.sign(ctx.next - p) : 0;
@@ -7523,8 +7532,8 @@ var VGEngine = (() => {
       if (sec >= MID - 1e-9) return Object.assign(rule, { cycles: [1, 1] });
       return { onset: target > 0 ? "nokku" : "odukkal", from: target, body: "plain", exit: "none", src: rule.src, basis: "grammar", grammar: rule.grammar, why: rule.why + "; at this speed a single touch" };
     };
-    if ((pc === 1 || pc === 8) && dn === 1) {
-      const anchor = pc === 1 ? "S" : "P";
+    if ((pc2 === 1 || pc2 === 8) && dn === 1) {
+      const anchor = pc2 === 1 ? "S" : "P";
       return shaped({
         onset: "none",
         body: "kampita",
@@ -7551,7 +7560,7 @@ var VGEngine = (() => {
         grammar: "G3a",
         why: name + ", with an augmented second below, oscillates up into " + nameOf(upN) + " and lives mostly there"
       }, 1);
-      const nearSP = (pc === 11 || pc === 6) && (mod12(upN) === 0 || mod12(upN) === 7);
+      const nearSP = (pc2 === 11 || pc2 === 6) && (mod12(upN) === 0 || mod12(upN) === 7);
       if (nearSP && (ctx.prev === upN || ctx.next === upN) && (sec >= LONG - 1e-9 || ctx.next === upN && sec >= MID - 1e-9))
         return shaped({
           onset: "none",
@@ -7565,7 +7574,7 @@ var VGEngine = (() => {
           grammar: "G3c",
           why: name + ", sung next to " + nameOf(upN) + ", is a kampita very close to " + nameOf(upN)
         }, 1);
-      if ((pc === 11 || pc === 6) && ctx.prev === upN && sec >= MID - 1e-9)
+      if ((pc2 === 11 || pc2 === 6) && ctx.prev === upN && sec >= MID - 1e-9)
         return { onset: "nokku", from: 1, body: "plain", exit: "none", src: "S203", basis: "grammar", grammar: "G3b", why: name + ", just below " + nameOf(upN) + ", is touched from " + nameOf(upN) + " as the phrase comes down, then held straight" };
       const towardIt = ctx.next != null && ctx.next > p && mod12(upN) !== 0 && mod12(upN) !== 7;
       return plain("G3", name + " is a semitone below " + nameOf(upN) + ": held straight" + (towardIt ? " as the phrase rises to " + nameOf(upN) + ", which takes the gamaka" : ""));
@@ -7583,7 +7592,7 @@ var VGEngine = (() => {
       why: name + ", a half step above " + nameOf(dnN) + " with a wide gap above, oscillates up by a half step to stand apart from " + nameOf(dnN)
     }, 1);
     if (ctx.janta && sec < LONG) return { onset: "sphurita", from: -Math.min(dn, 2), body: "plain", exit: "none", src: "S198", basis: "grammar", grammar: "G4", why: "the second of a repeated " + name + ": struck from below (sphurita)" };
-    if (pc === 5 && dn === 1 && up === 2 && ctx.prev === dnN && ctx.next === upN)
+    if (pc2 === 5 && dn === 1 && up === 2 && ctx.prev === dnN && ctx.next === upN)
       return shaped({
         onset: "none",
         body: "kampita",
@@ -7728,9 +7737,9 @@ var VGEngine = (() => {
     return true;
   }
   function styleDefault(style, ctx, sc) {
-    const pc = mod12(ctx.p);
+    const pc2 = mod12(ctx.p);
     if (style === "plain") return null;
-    if (pc === 0 || pc === 7) return { onset: "none", body: "plain", exit: "none", src: "S198", basis: "default", why: "S and P are held steady" };
+    if (pc2 === 0 || pc2 === 7) return { onset: "none", body: "plain", exit: "none", src: "S198", basis: "default", why: "S and P are held steady" };
     const depth = style === "medium" ? 0.8 : 0.5, cyc = style === "medium" ? [1, 2] : [1, 1];
     const below = sc.step(ctx.p, -1) - ctx.p, above = sc.step(ctx.p, 1) - ctx.p;
     const out = { onset: "none", body: "plain", exit: "none", src: "S198", basis: "default", why: style + " default" };
@@ -10876,9 +10885,27 @@ tha , ki-ta tha-ka-dhi-mi | tha-ka-dhi-mi tha-ka-jho-nu (tha-ka-dhi-mi)x2 ||
     const over = units >= cycle && m <= cycle / 2;
     return { units, cycle, over: over ? m : 0, short: over ? 0 : cycle - m, cell };
   }
+  function linkFits(tl, upb, cellsUnits) {
+    if (!tl) return true;
+    const cyc = tl.total * upb, u = cellsUnits.reduce((a2, b) => a2 + b, 0);
+    if (!(u > 0 && u < cyc - 1e-9)) return false;
+    if (u <= cyc / 2 + 1e-9) return true;
+    const lines = [];
+    let a = 0;
+    tl.angas.forEach((g) => {
+      a += g.len * upb;
+      lines.push(a);
+    });
+    let at = 0;
+    return cellsUnits.every((w) => {
+      at += w;
+      return lines.some((x) => Math.abs(x - at) < 1e-9);
+    });
+  }
+  var isLink = (l, tl, upb) => !!(l && l.link && linkFits(tl, upb || 1, (l.cells || []).map(cellUnits)));
   function offCycle(lines, i, tl, upb) {
     const l = lines[i], next = lines[i + 1];
-    if (!l || l.link || l.at || l.tail || l.join || next && next.join) return null;
+    if (!l || isLink(l, tl, upb) || l.at || l.tail || l.join || next && next.join) return null;
     return cycleGap(l.cells, tl, upb);
   }
   var UNITS_PER_BEAT = [1, 2, 3, 4, 6, 8, 12, 16];
@@ -11093,7 +11120,7 @@ tha , ki-ta tha-ka-dhi-mi | tha-ka-dhi-mi tha-ka-jho-nu (tha-ka-dhi-mi)x2 ||
       ["at", "join", "tail", "link"].forEach((k) => {
         delete out[k];
       });
-      if (cyc && u < cyc && Math.abs(u / cyc - Math.round(u / cyc)) > 1e-9) out.link = true;
+      if (cyc && u < cyc && Math.abs(u / cyc - Math.round(u / cyc)) > 1e-9 && linkFits(tl.tala, cyc / tl.tala.total, out.cells.map(cellUnits))) out.link = true;
       return out;
     };
     const content = (a) => ({ cells: a.cells, syl: a.syl && a.syl.length ? a.syl : void 0, label: a.label || void 0 });
@@ -11259,13 +11286,20 @@ tha , ki-ta tha-ka-dhi-mi | tha-ka-dhi-mi tha-ka-jho-nu (tha-ka-dhi-mi)x2 ||
         const a = q[i - 1].p, b = q[i].p, e = q[i + 1].p;
         if (Math.abs(a - b) < SPIKE_LEAP || Math.abs(b - e) < SPIKE_LEAP) continue;
         if (q[i - 1].s === q[i].s && q[i + 1].s === q[i].s) continue;
-        [1, -1].forEach((d) => {
-          const n = b + d * OCT, o = q[i].o + d;
-          if (Math.abs(a - n) > SPIKE_NEAR || Math.abs(n - e) > SPIKE_NEAR || !inRange(q[i], o)) return;
+        const offer = (o, check) => {
           const same = found.find((x) => x.ids.includes(i) && x.changes[x.ids.indexOf(i)].now === noteText(q[i], o));
-          if (same) same.checks = ["spike", "piece"];
-          else found.push(suggest(si, li, [i], () => o, ["spike"]));
+          if (same) same.checks = [check, "piece"];
+          else found.push(suggest(si, li, [i], () => o, [check]));
+        };
+        let near = false;
+        [1, -1].forEach((d2) => {
+          const n = b + d2 * OCT, o = q[i].o + d2;
+          if (Math.abs(a - n) > SPIKE_NEAR || Math.abs(n - e) > SPIKE_NEAR || !inRange(q[i], o)) return;
+          near = true;
+          offer(o, "spike");
         });
+        const d = Math.sign(a - b);
+        if (!near && Math.abs(a - b) > OCT && Math.abs(e - b) > OCT && Math.sign(e - b) === d && inRange(q[i], q[i].o + d)) offer(q[i].o + d, "leap");
       }
       out[si][li] = found.sort((x, y) => x.first - y.first).map(({ first, ids, ...x }) => x);
     }));
@@ -11290,6 +11324,170 @@ tha , ki-ta tha-ka-dhi-mi | tha-ka-dhi-mi tha-ka-jho-nu (tha-ka-dhi-mi)x2 ||
     return Array.from(out);
   }
   var REPERTOIRE_NOTE = "Notations from carnaticnotations.blogspot.com (Balaji J.), free to download and use; each composition links to its page there.";
+
+  // src/engine/chords.js
+  var CHORD_KINDS = Object.freeze([
+    { kind: "maj", sym: "", iv: [0, 4, 7], cost: 0 },
+    { kind: "min", sym: "m", iv: [0, 3, 7], cost: 0 },
+    { kind: "five", sym: "5", iv: [0, 7], cost: 0.06 },
+    { kind: "sus4", sym: "sus4", iv: [0, 5, 7], cost: 0.1 },
+    { kind: "sus2", sym: "sus2", iv: [0, 2, 7], cost: 0.1 },
+    { kind: "dim", sym: "dim", iv: [0, 3, 6], cost: 0.12 },
+    { kind: "aug", sym: "+", iv: [0, 4, 8], cost: 0.12 }
+  ]);
+  var CHORD_DEFAULTS = Object.freeze({ change: 0.15, endsSa: 0.3, endsRoot: 0.2, rootHeard: 0.1, onStart: 0.5, onBeat: 0.25, last: 0.5 });
+  var NAMES2 = {
+    sharp: ["C", "C\u266F", "D", "D\u266F", "E", "F", "F\u266F", "G", "G\u266F", "A", "A\u266F", "B"],
+    flat: ["C", "D\u266D", "D", "E\u266D", "E", "F", "G\u266D", "G", "A\u266D", "A", "B\u266D", "B"]
+  };
+  var pc = (p) => (Math.round(p) % 12 + 12) % 12;
+  function positions(raga) {
+    const s = /* @__PURE__ */ new Set([0]);
+    (raga && raga.aro || []).concat(raga && raga.avaro || []).forEach((p) => s.add(pc(p)));
+    return s;
+  }
+  function chordName(ch, sa, spell) {
+    const named = spell && spell.names && spell.names[pc(ch.root)];
+    return (named || NAMES2[spell === "flat" ? "flat" : "sharp"][pc(ch.root + (sa || 0))]) + ch.sym;
+  }
+  var LETTERS2 = "CDEFGAB";
+  var LETTER_PC = [0, 2, 4, 5, 7, 9, 11];
+  var DEGREE = { S: 0, R: 1, G: 2, M: 3, P: 4, D: 5, N: 6 };
+  var ACC = { "-2": "\u{1D12B}", "-1": "\u266D", 0: "", 1: "\u266F", 2: "\u{1D12A}" };
+  var accOf = (target, letter) => (pc(target) - LETTER_PC[letter] + 18) % 12 - 6;
+  function chordSpelling(raga, sa) {
+    sa = pc(sa || 0);
+    const labels = raga && raga.labels || { 0: "S" };
+    let best = null;
+    [0, 1, 2, 3, 4, 5, 6].map((L) => ({ L, a: accOf(sa, L) })).filter((x) => Math.abs(x.a) <= 1).sort((x, y) => Math.abs(x.a) - Math.abs(y.a) || y.a - x.a).forEach(({ L, a }) => {
+      const names = new Array(12).fill(null);
+      let cost = Math.abs(a);
+      positions(raga).forEach((p) => {
+        const l = labels[p] && DEGREE[labels[p][0]];
+        if (l == null) return;
+        const letter = (L + l) % 7, acc = accOf(sa + p, letter);
+        if (Math.abs(acc) > 2) {
+          cost += 100;
+          return;
+        }
+        cost += Math.abs(acc) + (Math.abs(acc) === 2 ? 10 : 0);
+        names[p] = LETTERS2[letter] + ACC[acc];
+      });
+      if (!best || cost < best.cost) best = { sa: LETTERS2[L] + ACC[a], names, cost };
+    });
+    return { sa: best.sa, names: best.names };
+  }
+  function chordsIn(raga) {
+    const pos = positions(raga), seen = /* @__PURE__ */ new Set(), out = [], spell = chordSpelling(raga, 0);
+    CHORD_KINDS.forEach((k) => {
+      for (let r = 0; r < 12; r++) {
+        const tones = k.iv.map((i) => (r + i) % 12);
+        if (!tones.every((t) => pos.has(t))) continue;
+        const key = tones.slice().sort((a, b) => a - b).join(",");
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const ch = { root: r, kind: k.kind, sym: k.sym, tones, cost: k.cost };
+        out.push(ch);
+      }
+    });
+    out.forEach((ch) => {
+      ch.name = chordName(ch, 0, spell);
+    });
+    return out;
+  }
+  function harmonise(lines, opts) {
+    const o = Object.assign({}, CHORD_DEFAULTS, opts || {});
+    const raga = o.raga, tl = o.tala || null;
+    const palette = chordsIn(raga);
+    const plan = playPlan((lines || []).map((l) => Object.assign({ raga }, l)), { tala: tl, unitsPerBeat: o.unitsPerBeat || 1 });
+    const per = plan.per, offset = plan.offset;
+    const notes = [];
+    let t = offset;
+    plan.notes.forEach((n) => {
+      if (n.p != null) notes.push({ p: n.p, from: t, to: t + n.slots });
+      t += n.slots;
+    });
+    const end = t;
+    if (!notes.length || !palette.length) return { chords: [], palette, per, offset, tokens: plan.tokens };
+    const cyc = tl ? tl.total * per : 4 * per;
+    const marks = tl && o.per !== "cycle" ? Array.from(plan.angaStarts).map((b) => b * per).sort((a, b) => a - b) : [0];
+    const bounds = [];
+    for (let c0 = Math.floor(offset / cyc) * cyc; c0 < end; c0 += cyc) marks.forEach((m) => {
+      const b = c0 + m;
+      if (b < end) bounds.push(b);
+    });
+    while (bounds.length > 1 && bounds[1] <= offset) bounds.shift();
+    if (bounds.length > 1 && bounds[0] < offset) bounds.shift();
+    bounds[0] = Math.min(bounds[0], offset);
+    const segs = bounds.map((b, k) => ({ from: b, to: k + 1 < bounds.length ? bounds[k + 1] : end, w: new Array(12).fill(0) }));
+    const lastNote = notes[notes.length - 1];
+    segs.forEach((s) => notes.forEach((n) => {
+      const ov = Math.min(n.to, s.to) - Math.max(n.from, s.from);
+      if (ov <= 0) return;
+      let w = ov / per;
+      if (n.from <= s.from && s.from < n.to) w += o.onStart;
+      if (n.from >= s.from && n.from % per === 0) w += o.onBeat;
+      if (n === lastNote) w += o.last;
+      s.w[pc(n.p)] += w;
+    }));
+    const fit = (ch, s) => {
+      const W = s.w.reduce((a, b) => a + b, 0);
+      if (!W) return 0;
+      const inn = ch.tones.reduce((a, x) => a + s.w[x], 0);
+      return (2 * inn - W) / W + (s.w[ch.root] > 0 ? o.rootHeard : 0) - ch.cost;
+    };
+    const ends = (ch) => (ch.tones.includes(0) ? o.endsSa : 0) + (ch.root === 0 ? o.endsRoot : 0);
+    const emit = segs.map((s, k) => palette.map((ch) => fit(ch, s) + (k === 0 || k === segs.length - 1 ? ends(ch) : 0)));
+    let score = emit[0].slice();
+    const back = [];
+    for (let k = 1; k < segs.length; k++) {
+      const next = [], from = [];
+      palette.forEach((ch, j2) => {
+        let best = -Infinity, arg = 0;
+        palette.forEach((_, i) => {
+          const v = score[i] - (i === j2 ? 0 : o.change);
+          if (v > best + 1e-12) {
+            best = v;
+            arg = i;
+          }
+        });
+        next.push(best + emit[k][j2]);
+        from.push(arg);
+      });
+      score = next;
+      back.push(from);
+    }
+    let j = 0;
+    score.forEach((v, i) => {
+      if (v > score[j] + 1e-12) j = i;
+    });
+    const path = [j];
+    for (let k = back.length - 1; k >= 0; k--) {
+      j = back[k][j];
+      path.unshift(j);
+    }
+    const tokAt = (x) => plan.tokens.find((tk) => tk.from + offset <= x && x < tk.to + offset) || plan.tokens.find((tk) => tk.from + offset >= x) || null;
+    const chords = segs.map((s, k) => {
+      const ch = palette[path[k]], tk = tokAt(Math.max(s.from, offset));
+      return {
+        from: s.from,
+        to: s.to,
+        root: ch.root,
+        kind: ch.kind,
+        sym: ch.sym,
+        tones: ch.tones.slice(),
+        name: ch.name,
+        fit: Math.round(fit(ch, s) * 1e3) / 1e3,
+        change: k === 0 || path[k] !== path[k - 1],
+        at: tk ? { line: tk.line, cell: tk.cell, tok: tk.tok } : null
+      };
+    });
+    return { chords, palette, per, offset, tokens: plan.tokens };
+  }
+  function chordVoicing(ch) {
+    const bass = pc(ch.root) - 24, up = ch.tones.map((t) => pc(t) - 12).sort((a, b) => a - b);
+    return [bass].concat(up);
+  }
 
   // src/engine/index.js
   var VERSION = "0.11.0";

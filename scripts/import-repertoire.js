@@ -27,7 +27,7 @@ import { readFileSync, writeFileSync, mkdirSync, rmSync, existsSync } from 'node
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { blocks } from './repertoire-html.js';
-import { parseCell, cellUnits, talaOf, bestUnits, rowFits, notesOutside, allowedNotes } from '../src/engine/repertoire.js';
+import { parseCell, cellUnits, talaOf, bestUnits, rowFits, linkFits, notesOutside, allowedNotes } from '../src/engine/repertoire.js';
 import { melaLabels, MELA_NAMES, JANYA } from '../src/engine/ragas.js';
 import { mergeLessons, SOURCES } from './lessons.js';
 
@@ -528,7 +528,7 @@ export function parsePost(entry) {
       else {
         const next = s.lines[i + 1], nu = next ? next.cells.reduce((a, c) => a + cellUnits(c), 0) : 0;
         if (!pos && next && !next.leadCells && whole(u + nu)) { stats.joined++; pos = u % cyc; }   // the first part of a split line
-        else if (u < cyc) { l.link = true; stats.link++; pos = 0; }   // a link: a short phrase that leads back into a line
+        else if (linkFits(tl.tala, sUpb, l.cells.map(cellUnits))) { l.link = true; stats.link++; pos = 0; }   // a link: a short phrase that leads back into a line (v0.12: half a cycle or less, or on an anga line)
         else { stats.partial++; pos = 0; }
       }
       if (l.syl) l.syl = sylUnits(l.cells, l.syl);
