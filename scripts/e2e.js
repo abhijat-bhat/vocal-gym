@@ -457,17 +457,31 @@ try {
         let lag = 0; for (let L = lo; L <= hi && !lag; L++) if (r[L] >= 0.9 * top && r[L] >= r[L - 1] && r[L] >= r[L + 1]) lag = L + 0.5 * (r[L - 1] - r[L + 1]) / (r[L - 1] - 2 * r[L] + r[L + 1] || 1);
         out[voice] = { peak, hz: sr / lag, want: f };
       }
+      // the volume: half the level is half the peak, and none is silence
+      const peakAt = async level => { const ac = new OfflineAudioContext(1, sr, sr); await m.warmChords(ac, 'piano', [m.saHz() / 2]); m.chordsPlay(ac, ac.destination, 'piano', [{ t: 0.05, d: 0.8, p: [-12], again: false }], level); const d = (await ac.startRendering()).getChannelData(0); let p = 0; for (const x of d) p = Math.max(p, Math.abs(x)); return p; };
+      out.levels = [await peakAt(1), await peakAt(0.5), await peakAt(0)];
       return out;`);
+    if (Math.abs(heard.levels[1] / heard.levels[0] - 0.5) > 0.02 || heard.levels[2] !== 0) throw new Error('the piano volume: ' + heard.levels.join(', '));
     for (const v of ['piano']) {
       const h = heard[v];
       if (!(h.peak > 0.02 && h.peak < 1)) throw new Error(v + ' level ' + h.peak);
       if (Math.abs(1200 * Math.log2(h.hz / h.want)) > 30) throw new Error(v + ' sounds at ' + h.hz.toFixed(1) + ' Hz, not ' + h.want.toFixed(1));
     }
     // a looped line with the chords on the piano: the player starts and lights the swaras; silent stays silent
+    // the volume shows with the piano and hides when silent; it is kept on the device
+    await click('#rp-chsnd [data-v="off"]');
+    await until('document.getElementById("rp-chvolbox").hidden', 'no volume when silent');
+    await click('#rp-chsnd [data-v="piano"]');
+    await until('!document.getElementById("rp-chvolbox").hidden && /100%/.test(document.getElementById("rp-chvol-v").textContent)', 'the piano volume at 100%');
+    await js('const r = document.getElementById("rp-chvol"); r.value = "60"; r.dispatchEvent(new Event("input")); r.dispatchEvent(new Event("change"));');
+    await until('/60%/.test(document.getElementById("rp-chvol-v").textContent) && localStorage.getItem("vg-chord-vol") === "60"', 'the volume set and kept');
     for (const v of ['piano']) {
       await click('#rp-chsnd [data-v="' + v + '"]');
       await click('.rp-line[data-s="0"][data-l="0"] .rp-loop');
       await until('document.querySelector("#rp-tr .play[data-playing]") && document.querySelector(".rp-line.sel .rp-sw i.now")', 'the line with the chords on ' + v, 20000);
+      // louder while it plays, without stopping it
+      await js('const r = document.getElementById("rp-chvol"); r.value = "120"; r.dispatchEvent(new Event("input"));');
+      await until('/120%/.test(document.getElementById("rp-chvol-v").textContent) && document.querySelector("#rp-tr .play[data-playing]")', 'the volume changed while playing');
       await click('#rp-tr .play'); await until('!document.querySelector("#rp-tr .play[data-playing]")', 'the loop to stop');
     }
     await setSa(0);

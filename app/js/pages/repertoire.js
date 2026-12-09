@@ -22,6 +22,10 @@ import { harmonise, chordsIn, chordName, chordSpelling, chordVoicing } from '/en
 let INDEX = null;
 const CACHE = new Map();
 const S = { q: '', type: '', raga: '', tala: '', composer: '', language: '', sort: 'name', shown: 60, speed: 1, sahitya: true, chords: false, chordsPer: 'anga', chordSound: 'piano' };
+// the piano chords' volume, in percent of their voicing (0 to 150), kept on the device
+const CHORD_VOL = 'vg-chord-vol';
+const readChordVol = () => { try { const v = Number(localStorage.getItem(CHORD_VOL)); return localStorage.getItem(CHORD_VOL) != null && v >= 0 && v <= 150 ? v : 100; } catch (e) { return 100; } };
+S.chordVol = readChordVol();
 const RECENT = 'vg-rep-recent';
 const readRecent = () => { try { return JSON.parse(localStorage.getItem(RECENT) || '[]'); } catch (e) { return []; } };
 const remember = id => { try { localStorage.setItem(RECENT, JSON.stringify([id].concat(readRecent().filter(x => x !== id)).slice(0, 8))); } catch (e) { /* not kept */ } };
@@ -354,10 +358,17 @@ async function showComposition(root, id, jumpTo) {
     const box = $('#rp-chordset');
     if (!S.chords) { box.innerHTML = '<p class="hint muted">For a keyboard or guitar playing along. Carnatic music is not harmonised, so these are a suggestion drawn from the notation, using only the raga’s own swaras.</p>'; return; }
     const sa = SA[settings.sa][0], as = ragas[0] ? chordSpelling(ragas[0], settings.sa).sa : sa;
-    box.innerHTML = '<div id="rp-chper" class="rp-chper"></div><span class="lab rp-chlab">Play them with the melody</span><div id="rp-chsnd"></div><p class="hint muted">In your Sa, ' + esc(sa) + (as !== sa ? ' (written ' + esc(as) + ', as the raga’s swaras spell it)' : '') + ': change it in the player and the chords follow. Worked out with Sa = C. Each chord holds only the raga’s swaras, and is chosen from the melody of its ' + (S.chordsPer === 'cycle' ? 'cycle' : 'anga') + '; a faint one fits the melody only loosely.</p>' +
+    box.innerHTML = '<div id="rp-chper" class="rp-chper"></div><span class="lab rp-chlab">Play them with the melody</span><div id="rp-chsnd"></div>' +
+      '<div class="field rp-chvol" id="rp-chvolbox"' + (S.chordSound === 'piano' ? '' : ' hidden') + '><label class="lab" for="rp-chvol">Piano volume <span id="rp-chvol-v"></span></label><input type="range" id="rp-chvol" min="0" max="150" step="5"></div>' +
+      '<p class="hint muted">In your Sa, ' + esc(sa) + (as !== sa ? ' (written ' + esc(as) + ', as the raga’s swaras spell it)' : '') + ': change it in the player and the chords follow. Worked out with Sa = C. Each chord holds only the raga’s swaras, and is chosen from the melody of its ' + (S.chordsPer === 'cycle' ? 'cycle' : 'anga') + '; a faint one fits the melody only loosely.</p>' +
       scales.map((sc, k) => { const pal = ragas[k] ? chordsIn(ragas[k]) : [], sp = ragas[k] ? chordSpelling(ragas[k], settings.sa) : 'sharp'; return '<p class="rp-chpal"><span class="k">' + esc(nice(k === 0 && c.raga ? c.raga : sc.name)) + '</span> ' + pal.map(ch => esc(chordName(ch, settings.sa, sp))).join(' · ') + '</p>'; }).join('');
     seg($('#rp-chper'), [{ v: 'anga', label: 'Each anga', sub: 'more changes' }, { v: 'cycle', label: 'Each cycle', sub: 'fewer' }], S.chordsPer, v => { S.chordsPer = v; drawChordSet(); drawBody(); if (sel) select(sel); });
-    seg($('#rp-chsnd'), [{ v: 'off', label: 'Silent', sub: 'read only' }, { v: 'piano', label: 'Grand piano', sub: 'struck' }], S.chordSound, v => { S.chordSound = v; if (sel) select(sel); });
+    seg($('#rp-chsnd'), [{ v: 'off', label: 'Silent', sub: 'read only' }, { v: 'piano', label: 'Grand piano', sub: 'struck' }], S.chordSound, v => { S.chordSound = v; $('#rp-chvolbox').hidden = v !== 'piano'; if (sel) select(sel); });
+    // the volume changes the chords while they play, and is kept for next time
+    const vol = $('#rp-chvol'), shown = () => { const v = +vol.value; $('#rp-chvol-v').textContent = v + '%'; vol.setAttribute('aria-valuetext', v + ' percent'); };
+    vol.value = S.chordVol; shown();
+    vol.oninput = () => { S.chordVol = +vol.value; shown(); if (job && job.chordLevel) job.chordLevel(S.chordVol / 100); };
+    vol.onchange = () => { try { localStorage.setItem(CHORD_VOL, String(S.chordVol)); } catch (e) { /* not kept */ } };
   };
   drawChordSet();
 
@@ -478,7 +489,7 @@ async function showComposition(root, id, jumpTo) {
     const parts = r.chords.map(ch => ({ from: Math.max(0, ch.from / r.per - shift), to: Math.min(len, ch.to / r.per - shift), p: chordVoicing(ch), again: !ch.change }))
       .filter(c => c.to - c.from > 1e-6);
     if (parts.length) parts[0].again = false;
-    return { voice: S.chordSound, parts };
+    return { voice: S.chordSound, parts, level: S.chordVol / 100 };
   };
   const play = () => { if (!job) return; if (!isPlaying(tr.btn)) toggle(tr.btn, job); };
 

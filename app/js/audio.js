@@ -151,17 +151,23 @@ export function warmChords(ac, voice, freqs) {
     return PIANO.get(k);
   })).then(() => {});
 }
-export function chordsPlay(ac, out, voice, parts) {
+/* level: the chords' volume, 1 as voiced here (0 to 1.5 from the page). The notes go through one gain, returned, so the
+   level can change while they play */
+export function chordsPlay(ac, out, voice, parts, level) {
   const sa = saHz(), hz = p => sa * Math.pow(2, p / 12);
-  if (voice !== 'piano') return;
+  if (voice !== 'piano') return null;
+  const bus = ac.createGain();
+  bus.gain.value = level == null ? 1 : level;
+  bus.connect(out);
   parts.forEach(x => x.p.forEach((p, k) => {
     const b = PIANO.get(pianoKey(ac, hz(p)));
     if (!(b instanceof AudioBuffer)) return;
     const s = ac.createBufferSource(), g = ac.createGain(), t = x.t + k * 0.012;   // a hand, not a block
     s.buffer = b; g.gain.value = (k === 0 ? 0.3 : 0.22) * (x.again ? 0.7 : 1);
     g.gain.setTargetAtTime(0, x.t + x.d, 0.07);   // the damper
-    s.connect(g).connect(out); s.start(t); s.stop(Math.min(t + b.duration, x.t + x.d + 0.6));
+    s.connect(g).connect(bus); s.start(t); s.stop(Math.min(t + b.duration, x.t + x.d + 0.6));
   }));
+  return bus;
 }
 
 /* sollus, voiced by settings.solluVoice: the synthesized mridangam (sollus realized as strokes group by
@@ -280,8 +286,8 @@ function start(btn, job, ac) {
    opts.tempo() scales the tempo (practice speed); opts.offset is how many cells the first note comes after a sam
    (so the clicks fall on the beats); opts.cellOf(cell) maps a grid cell to the notation's data-i to light;
    opts.loop repeats this job whatever the Loop setting; opts.follow scrolls each new row of the notation into view.
-   v0.12: opts.chords() → null or { voice: 'piano', parts: [{ from, to, p, again }] }, times in beats from the
-   first note: chords played under the melody (chordsPlay). */
+   v0.12: opts.chords() → null or { voice: 'piano', parts: [{ from, to, p, again }], level }, times in beats from the
+   first note: chords played under the melody (chordsPlay); job.chordLevel(v) changes their volume while they play. */
 export function pitchedJob(root, notes, per, total, angaStarts, opts) {
   const o = opts || {};
   let sung = null, renderedAt = null;
@@ -290,7 +296,9 @@ export function pitchedJob(root, notes, per, total, angaStarts, opts) {
   const bpm = () => settings.bpm * (o.tempo ? o.tempo() : 1);
   const key = () => [bpm(), gamaka(), settings.voice, settings.sa].join('|');
   const off = o.offset || 0;
+  let bus = null;   // the chords' gain while they play
   const job = {
+    chordLevel(v) { if (bus) { try { bus.gain.setTargetAtTime(v, bus.context.currentTime, 0.03); } catch (e) { /* gone */ } } },
     root, per, total: o.offset != null ? null : total, cellOf: o.cellOf, loop: !!o.loop, follow: !!o.follow, clock: { per, total, off },
     schedule(ac, out, t0) {
       const beat = 60 / bpm(), slot = beat / per;
@@ -303,7 +311,7 @@ export function pitchedJob(root, notes, per, total, angaStarts, opts) {
       // the beats, counted from the sam before the first note
       for (let k = Math.ceil(off / per); k * per - off < cells; k++) { const inCyc = k % total; click(ac, out, t0 + (k * per - off) * slot, inCyc === 0 || angaStarts.has(inCyc)); }
       const ch = o.chords && o.chords();
-      if (ch && ch.parts.length) chordsPlay(ac, out, ch.voice, ch.parts.map(x => ({ t: t0 + x.from * beat, d: (x.to - x.from) * beat, p: x.p, again: x.again })));
+      bus = ch && ch.parts.length ? chordsPlay(ac, out, ch.voice, ch.parts.map(x => ({ t: t0 + x.from * beat, d: (x.to - x.from) * beat, p: x.p, again: x.again })), ch.level) : null;
       return { end: t + (sung && sing() ? 0.2 : 0), slot };
     }
   };
