@@ -97,6 +97,12 @@ async function signedOut(root, notice) {
   const g = $('#ac-google', root), f = $('#ac-code-form', root);
   if (!g || !f) return;
   if (methods.google) g.innerHTML = '<a class="btn big ac-google" href="/api/auth/google/start">' + GOOGLE_MARK + 'Continue with Google</a>' + (methods.email ? '<p class="ac-or"><span>or use a code</span></p>' : '');
+  if (methods.accounts === false) {
+    // nowhere to keep an account (server/db.js): say so, rather than offer forms that cannot work
+    const door = $('.acct-door', root);
+    if (door) door.innerHTML = '<section class="slab-card ac-signin" id="ac-none"><h2>Accounts are not open here yet</h2><p class="muted">Every tool and the whole repertoire work without one. Routines, the session log and corrections to the notation need an account, and will open when this site has one to offer.</p><div class="pr-row"><a class="btn primary" href="#/alankara">Start with an alankara</a></div></section>';
+    return;
+  }
   if (!methods.google && !methods.email) { $('#ac-old', root).open = true; f.innerHTML = '<p class="muted">Only a username and password are set up on this server.</p>'; return; }
   codeForm(f, methods, r => done(r.user, r.created ? 'Your account is ready. Pick a routine to start.' : 'Welcome back.'));
 }

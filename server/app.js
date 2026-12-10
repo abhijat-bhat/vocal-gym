@@ -66,6 +66,9 @@ const ACCOUNT = {
   'POST /api/review/overview': ['user', review.overview], 'POST /api/review/raga': ['user', review.raga],
   'POST /api/review/verdict': ['user', review.verdict], 'POST /api/review/suggest': ['user', review.suggest], 'POST /api/review/unsuggest': ['user', review.unsuggest]
 };
+/* who is asking, for the limits on failed logins and codes. On Vercel every request comes from its proxy, which writes the real address
+   into x-forwarded-for itself; anywhere else that header could be made up, so it is not read. */
+const addressOf = req => (process.env.VERCEL && String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()) || req.socket.remoteAddress || '';
 const MAX_BODY = 256 * 1024;
 
 function send(res, status, body, type, extra) {
@@ -92,7 +95,7 @@ async function handleApi(req, res, path) {
     const known = Object.keys(ROUTES).concat(Object.keys(ACCOUNT)).some(k => k.endsWith(' ' + path));
     return json(res, known ? 405 : 404, { error: known ? 'Method not allowed.' : 'No such endpoint.' });
   }
-  const ctx = { user: null, ip: req.socket.remoteAddress || '', secure: !!req.socket.encrypted || req.headers['x-forwarded-proto'] === 'https', cookies: [] };
+  const ctx = { user: null, ip: addressOf(req), secure: !!req.socket.encrypted || req.headers['x-forwarded-proto'] === 'https', cookies: [] };
   try {
     if (acct && !/^application\/json\b/i.test(req.headers['content-type'] || '')) throw new api.BadRequest('Send the request as JSON (Content-Type: application/json).');
     const body = req.method === 'POST' ? await readBody(req) : {};
@@ -114,7 +117,7 @@ async function handleApi(req, res, path) {
 
 /* v0.10: the two Google routes are page visits, not JSON calls: they answer with a redirect */
 async function handleGoogle(req, res, path) {
-  const ctx = { user: null, ip: req.socket.remoteAddress || '', secure: !!req.socket.encrypted || req.headers['x-forwarded-proto'] === 'https', cookies: [] };
+  const ctx = { user: null, ip: addressOf(req), secure: !!req.socket.encrypted || req.headers['x-forwarded-proto'] === 'https', cookies: [] };
   const go = r => { res.writeHead(302, Object.assign({ Location: r.redirect, 'Cache-Control': 'no-store' }, r.cookies && r.cookies.length ? { 'Set-Cookie': r.cookies } : {})); res.end(); };
   if (req.method !== 'GET') return json(res, 405, { error: 'Method not allowed.' });
   try {
@@ -148,11 +151,10 @@ async function handleStatic(req, res, path) {
   }
 }
 
-export function createApp() {
-  return createServer((req, res) => {
-    const path = new URL(req.url, 'http://x').pathname;
-    if (path === '/api/auth/google/start' || path === '/api/auth/google/callback') handleGoogle(req, res, path);
-    else if (path.startsWith('/api/')) handleApi(req, res, path);
-    else handleStatic(req, res, path);
-  });
+/* one request; → a promise of its answer being sent. api/index.js gives it Vercel's requests (v0.12). */
+export function handle(req, res) {
+  const path = new URL(req.url, 'http://x').pathname;
+  if (path === '/api/auth/google/start' || path === '/api/auth/google/callback') return handleGoogle(req, res, path);
+  return path.startsWith('/api/') ? handleApi(req, res, path) : handleStatic(req, res, path);
 }
+export const createApp = () => createServer(handle);

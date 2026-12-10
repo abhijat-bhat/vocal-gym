@@ -36,23 +36,23 @@ export async function save(body, ctx) {
   if (body.consent !== CONSENT_VERSION) bad('Agree to what Voice Check keeps before saving it.');
   if (typeof body.localDate !== 'string' || !DATE.test(body.localDate)) bad('The date is not valid.');
   const db = await getDb(), features = cleanFeatures(body.features), form = cleanForm(body.form), context = cleanContext(body.context);
-  db.prepare('INSERT INTO voice_checks (user_id, local_date, features, form, context, consent_version, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, local_date) DO UPDATE SET features = excluded.features, form = excluded.form, context = excluded.context, consent_version = excluded.consent_version, created_at = excluded.created_at')
+  await db.prepare('INSERT INTO voice_checks (user_id, local_date, features, form, context, consent_version, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, local_date) DO UPDATE SET features = excluded.features, form = excluded.form, context = excluded.context, consent_version = excluded.consent_version, created_at = excluded.created_at')
     .run(ctx.user.id, body.localDate, JSON.stringify(features), JSON.stringify(form), JSON.stringify(context), CONSENT_VERSION, now());
   return list(body, ctx);
 }
 /* the singer's history, newest first */
 export async function list(body, ctx) {
   const db = await getDb();
-  return { checks: db.prepare('SELECT * FROM voice_checks WHERE user_id = ? ORDER BY local_date DESC LIMIT 400').all(ctx.user.id).map(rowOut), consentVersion: CONSENT_VERSION };
+  return { checks: (await db.prepare('SELECT * FROM voice_checks WHERE user_id = ? ORDER BY local_date DESC LIMIT 400').all(ctx.user.id)).map(rowOut), consentVersion: CONSENT_VERSION };
 }
 export async function remove(body, ctx) {
   const db = await getDb(), id = Number(body.id);
   if (!Number.isInteger(id)) bad('Say which check to delete.');
-  db.prepare('DELETE FROM voice_checks WHERE id = ? AND user_id = ?').run(id, ctx.user.id);
+  await db.prepare('DELETE FROM voice_checks WHERE id = ? AND user_id = ?').run(id, ctx.user.id);
   return list(body, ctx);
 }
 export async function removeAll(body, ctx) {
   const db = await getDb();
-  db.prepare('DELETE FROM voice_checks WHERE user_id = ?').run(ctx.user.id);
+  await db.prepare('DELETE FROM voice_checks WHERE user_id = ?').run(ctx.user.id);
   return { checks: [], consentVersion: CONSENT_VERSION };
 }

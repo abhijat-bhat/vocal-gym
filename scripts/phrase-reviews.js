@@ -9,8 +9,8 @@
 import { getDb } from '../server/db.js';
 
 const db = await getDb();
-const reviews = db.prepare('SELECT r.raga, r.phrase_id, r.swaras, r.verdict, r.note, r.created_at, u.display_name AS teacher FROM phrase_reviews r JOIN users u ON u.id = r.user_id ORDER BY r.raga, r.phrase_id, r.created_at').all();
-const suggestions = db.prepare('SELECT s.raga, s.swaras, s.note, s.created_at, u.display_name AS teacher FROM phrase_suggestions s JOIN users u ON u.id = s.user_id ORDER BY s.raga, s.created_at').all();
+const reviews = await db.prepare('SELECT r.raga, r.phrase_id, r.swaras, r.verdict, r.note, r.created_at, u.display_name AS teacher FROM phrase_reviews r JOIN users u ON u.id = r.user_id ORDER BY r.raga, r.phrase_id, r.created_at').all();
+const suggestions = await db.prepare('SELECT s.raga, s.swaras, s.note, s.created_at, u.display_name AS teacher FROM phrase_suggestions s JOIN users u ON u.id = s.user_id ORDER BY s.raga, s.created_at').all();
 if (process.argv.includes('--json')) { console.log(JSON.stringify({ reviews, suggestions }, null, 2)); process.exit(0); }
 if (!reviews.length && !suggestions.length) { console.log('No verdicts or suggestions yet.'); process.exit(0); }
 let at = '';

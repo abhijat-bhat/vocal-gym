@@ -1,5 +1,8 @@
 node_modules/
 dist/
+# v0.12: the web app put together for Vercel (scripts/build-app.js), and the Vercel CLI's own folder
+public/
+.vercel/
 *.log
 .DS_Store
 listening-kit/

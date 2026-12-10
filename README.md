@@ -135,7 +135,8 @@ vocal-gym/
 ├── CHANGELOG.md                 what changed between versions
 ├── package.json                 scripts: profiles, test, build, smoke, check; bin: vocal-gym
 ├── package-lock.json            exact versions of the dependencies (the server's Claude SDK, two dev tools)
-├── vercel.json                  Vercel settings: build the static pages and serve site/
+├── vercel.json                  Vercel settings: the web app, its pages from public/ and its API from api/ (v0.12)
+├── api/index.js                 the API as one Vercel function: the same code as server/app.js
 ├── bin/vocal-gym.js             command line entry point
 ├── src/
 │   ├── engine/                  the constraint engine (pure ES modules, no dependencies)
@@ -194,7 +195,7 @@ vocal-gym/
 │   └── plans/kalpana-v0.3.md, kalpana-v0.4.md, gamaka-audio.md   the plans
 ├── research/conformance/        the coach's research code (Python): CompMusic and Saraga data, the rule baseline, the contrast model, the pitch-tracker benchmark, a Colab notebook
 ├── examples/*.jathi             the worked JathiScript examples as files
-├── test/                        node:test suite: helpers.js and 27 *.test.js files (182 tests)
+├── test/                        node:test suite: helpers.js and 30 *.test.js files (214 tests)
 ├── web/                         page sources
 │   ├── shared/theme.css         colour tokens (dark first, light variant) and base type
 │   ├── shared/components.css    layout and component styles
@@ -206,6 +207,7 @@ vocal-gym/
 │   ├── research-plan/index.html the research and build plan, with the demos inline
 │   └── pitch/index.html         the pitch deck
 ├── scripts/build.js             compiles the profiles, bundles the engine, expands web/ templates into site/
+├── scripts/build-app.js         the web app as plain files in public/, for Vercel (npm run build:vercel)
 ├── scripts/import-repertoire.js the site's posts → data/repertoire/ (v0.9); scripts/repertoire-html.js reads their tables
 ├── scripts/lessons.js           the Gurukulam notes as compositions, and the choice between versions (v0.9.3); scripts/lessons-extract.py reads the PDF; scripts/repertoire-stats.js writes the numbers in docs/repertoire-status.md; scripts/octave-review.js writes docs/octave-review.md
 ├── scripts/compile-profiles.js  data/raga-profiles.json → src/engine/data/profiles.generated.js
@@ -221,6 +223,7 @@ vocal-gym/
 │   ├── models/raga-coach.json   the raga contrast model's weights and thresholds, from export_onnx.py --js (v0.12)
 │   └── js/pages/                one module per page: home, practice, repertoire, account, alankara, kalpana, korvai, melakarta, judge, learn, voice-check, review, sing
 ├── server/db.js, auth.js, practice.js   the accounts database (SQLite), logins and practice (v0.8.7)
+├── server/hosted-db.js          the accounts in a hosted libSQL database, for a host with no lasting disk (v0.12)
 ├── server/edits.js              a singer's corrections to the repertoire, and the log of them (v0.9.1)
 ├── var/vocal-gym.db             the accounts database (created on first use; not in git)
 ├── site/                        built pages (generated; committed so they open without a build)
@@ -1429,7 +1432,7 @@ The research plan covers: verdict, novelty assessment, the engine, Modules A to 
 
 The build refuses unresolved includes and a bundle containing `</script`. **Edit `web/` and `src/`, never `site/`**, then run `npm run build`.
 
-**Publishing.** Any static host works (GitHub Pages pointed at `site/`, Netlify, an S3 bucket). The pages also work opened from disk. On Vercel, `vercel.json` runs `npm run build` and serves `site/`. This publishes the static pages only: the web app below needs a Node host that stays running and has a disk that lasts, for its SQLite file.
+**Publishing.** Any static host works (GitHub Pages pointed at `site/`, Netlify, an S3 bucket). The pages also work opened from disk. The web app has its own deployment, below.
 
 ---
 
@@ -1475,6 +1478,19 @@ The korvai lab and the repertoire compute in the page: the server also serves `s
 | `POST /api/repertoire/octave-ok` · `octave-ask` | v0.9.5: settle an octave question as correct as written, or ask it again `{ comp, line: [cells], fix: [cells] }`. They need a login |
 | `POST /api/repertoire/edits` · `edits/save` · `edits/restore` · `changes` | v0.9.1: a singer's changes to one composition `{ comp }`; a change `{ comp, action: 'edit' \| 'add' \| 'remove', key?, section?, anchor?, line?: { cells, syl, label }, note?, expect? }`; put a line back `{ comp, id, to: 'before' \| 'after' \| 'site', note?, expect? }`; every change, newest first `{ comp?, action?, before?, limit? }`. All need a login |
 | `POST /api/render` | `{ raga, notes: [{ p, dur }], bpm, per, intensity, seed, cycleBeats, angaStarts, units }`: the contour and expression layer the voice sings. v0.9: `scale: { name, aro, avaro }` in place of `raga` sings a printed scale; a scale that is an engine raga's uses that raga (and its gamaka rules) |
+
+### Deploying the web app on Vercel (v0.12)
+
+`vercel.json` deploys the app that `npm start` runs, with its home page at `/`. Push to the branch Vercel follows and it deploys; nothing needs setting in the dashboard for the tools, the repertoire and Learn to work.
+
+- **The pages.** `npm run build:vercel` runs `npm run build`, then `scripts/build-app.js` puts `app/`, `web/shared/`, `src/engine/` and `data/repertoire/` together in `public/` (not committed), each file at the address the server gives it. It fails if a file the pages ask for is missing. The pages in `site/` are not part of it.
+- **The API.** `api/index.js` hands every `/api/` request to `server/app.js`, in one function in Mumbai (`bom1`).
+- **Accounts need a database.** Vercel keeps no files, so the SQLite file of `npm start` cannot be used. Until a database is set up the sign-in page says that accounts are not open yet, and nothing is lost. To open them:
+  1. In the Vercel project, Storage, add **Turso** (or make a database at [turso.tech](https://turso.tech)), in Mumbai, beside the function.
+  2. The project's environment variables must hold `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`. Deploy again. The tables are made on first use.
+- **Other settings**, all optional, with the same names as in `.env.example` (the `.env` file itself is never uploaded): `PUBLIC_URL` (the site's address), `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (and add `<PUBLIC_URL>/api/auth/google/callback` to the client's redirect URIs), `SMTP_URL` and `MAIL_FROM`, `ANTHROPIC_API_KEY`.
+
+The hosted database starts empty: accounts made with `npm start` stay in `var/vocal-gym.db`. The limits on failed logins and on codes asked for from one network are counted in memory, so on Vercel each running copy of the function counts its own; the limits on a code itself (five tries, five an hour for an address) are in the database.
 
 ### The repertoire (v0.9)
 
@@ -1550,6 +1566,7 @@ The browser plays the results with Web Audio and lights each cell as it sounds. 
 | `jathiscript.test.js` | Worked examples (100 for the guide example; the short example fails with a fix at line 11); syntax errors with line and column; compound and vocabulary warnings; land `end` and `+n`; inferred avartanams; kalai; atita and anagata eduppu and their aliases; speed changes; bar errors; missing teermanam; opening karvai; written-out teermanams; trailing karvai; generator–parser round trips | 90 |
 | `voice.test.js` | The sung voice (and, from 0.8.7, an octave below Sa by default, and no hiss: the band above its harmonics at least 65 dB under it): the same line gives the same samples; finite, audible and unclipped; Sa, Pa and tara Sa in tune within 15 cents (autocorrelation), and Sa follows the playback Sa; the swara names differ from aa, pa is closed before its beat, the last swara fades; the CLI's JSON sings the same samples | — |
 | `accounts.test.js` | v0.8.7, on a fresh database: accounts (validation, case-insensitive names, the login throttle, password change, non-JSON posts refused), privacy between users, routines, logs stored once, the summary and streaks (across a year, a leap day and a missed day), deleting an account | — |
+| `hosted-db.test.js` | v0.12: the API as Vercel runs it: with no database the tools work and accounts say so; with one (a local server speaking its protocol) accounts, practice, edits, voice and reviews, all deleted with the account; code guesses sent at once share five tries; limits by the singer's address; a database that is down | — |
 | `server.test.js` | Every API route including the inspiration routes (Claude mocked, and the 503 without credentials) and `/api/render` (deterministic, spans the round, gamaka at 55, none at 0, loudness in range, unchanged notes), validation errors, static files and no path traversal | — |
 | `solkattu.test.js`, `mridangam.test.js` | The recorded-syllable bank (µ-law, slicing, playback fallbacks) and the synthesized mridangam (realization, determinism, Sa tracking, decays) | — |
 | `lessons.test.js` | v0.9.3: the Gurukulam notes as read; the measures and the rules that choose between versions; the new lessons, a version replaced, a post that gave way. v0.9.4: the geetham meanings, what was removed, and that the status file's numbers match the data | — |
@@ -1559,7 +1576,7 @@ The browser plays the results with Web Audio and lights each cell as it sounds. 
 | `conformance-model.test.js` | v0.12: against the research code's own output (`test/fixtures/conformance-model.json`, from `export_onnx.py --fixture`) on a real Mayamalavagowla contour sung an octave low, with M1 warped to M2 and a gap: the 10 ms grid, the octave shift, the windows, the model input within 1e-4, and the combined flag's windows, flags and names (the M2 caught); halves rounded to even as numpy does; silent and empty contours; a flag with no neighbours; the JavaScript network's log-probabilities within 1e-3 of PyTorch's and the same flags; the turning-point rule's turns and flags; the raga read from held swaras; time per swara from the contour and its share on a raga | — |
 | `cli.test.js` | Every command, exit codes, JSON output, piping a generated jathi into the judge; `--eduppu-swara`, `--land`, `--mora-style`, `--allow-exceptions`, `--gamaka`, `--contour json` (with Todi's off-scale `R₂*` turns) and a WAV from `scripts/render-wav.js` | — |
 
-Total: over 3.3 million checked properties in 182 tests, in about 70 seconds on a laptop CPU (test files run in parallel).
+Total: over 3.3 million checked properties in 214 tests, in about 70 seconds on a laptop CPU (test files run in parallel).
 
 `npm run smoke` loads `site/playground.html` and `site/research-plan.html` in jsdom and drives every preset and control. It runs out of new patterns on Tisra Eka, steps back through history, loads a sheet cell, tries atita chapu, opens the editor, judges every example and a syntax error, checks that kalpana presets land next to their eduppu and that the audit names phrase sources, leaps and every mora style, and switches tabs. It also checks the gamaka select, the pitch view, the gamaka badges and, with Web Audio stubbed, one finite pitch curve per legato group (and none when gamaka is off). It times 100 Kalyani rounds (best of three; the limit is 1 s at full CPU speed, scaled up by a calibration loop on a throttled machine). It fails on any script error or missing output. `site/pitch.html` and `site/index.html` must load cleanly.
 

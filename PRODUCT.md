@@ -53,12 +53,12 @@ What backs the claim, and what a neighbouring app could not truthfully copy:
 
 - Plain ES modules in `app/`, with no framework
 - `src/engine` is dependency-free and browser-safe
-- Accounts need Node 22.13 or later (`node:sqlite`)
+- Accounts need Node 22.13 or later (`node:sqlite`), or a hosted libSQL database (on Vercel)
 - `site/` is generated: edit `web/` and `src/` instead
 
 **Terminology:** use the singer's words: raga, tala, swara, kalpana swara, sahitya, karvai, anga, sangati, gamaka. The app explains them in place and in Learn.
 
-**Undecided:** pricing, licensing (`package.json` says UNLICENSED), and public deployment.
+**Undecided:** pricing, and licensing (`package.json` says UNLICENSED).
 
 ## Brand Commitments
 

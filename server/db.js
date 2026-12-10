@@ -5,10 +5,14 @@
    Tables: users, sessions (login tokens, stored hashed), routines (a user's practice routines) and logs
    (finished practice sessions); v0.9.1: notation_edits (a singer's corrections to the repertoire, server/edits.js); v0.9.5: octave_ok (octave questions a singer has settled as correct as written); v0.10: identities and login_codes (signing in with Google, or with an email or phone and a code, server/signin.js).
    v0.11: voice_checks (a singer's daily numbers, server/voice-check.js), phrase_reviews and phrase_suggestions (server/review.js).
-   Foreign keys cascade, so deleting a user deletes everything of theirs. */
+   Foreign keys cascade, so deleting a user deletes everything of theirs.
+   v0.12: on a host with no lasting disk (Vercel) the same tables live in a hosted libSQL database, named by TURSO_DATABASE_URL and
+   TURSO_AUTH_TOKEN (server/hosted-db.js). It answers in promises, so every statement is awaited, here and everywhere. */
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { hostedDb, HostedDbError } from './hosted-db.js';
 
 export class Unavailable extends Error {}
 const DEFAULT_FILE = fileURLToPath(new URL('../var/vocal-gym.db', import.meta.url));
@@ -144,11 +148,23 @@ CREATE TABLE IF NOT EXISTS octave_ok (
 INSERT OR IGNORE INTO meta (key, value) VALUES ('schema', '1');
 `;
 
+/* where accounts are kept: VG_DB's file, a hosted database, this machine's own file, or nowhere (on Vercel with no database set up:
+   a file there would vanish, and the singer's log with it) */
+export const storage = () => (process.env.VG_DB ? 'file' : process.env.TURSO_DATABASE_URL ? 'hosted' : process.env.VERCEL ? null : 'file');
+
 let db = null, opening = null;
 /* the open database (opened, and its tables created, on first use) */
 export async function getDb() {
   if (db) return db;
   if (!opening) opening = (async () => {
+    const where = storage();
+    if (!where) throw new Unavailable('Accounts are not set up on this server yet. Everything that needs no account still works.');
+    if (where === 'hosted') {
+      const d = reachable(hostedDb(process.env.TURSO_DATABASE_URL, process.env.TURSO_AUTH_TOKEN));
+      await d.exec(SCHEMA);
+      db = d;
+      return d;
+    }
     let DatabaseSync;
     try { ({ DatabaseSync } = await import('node:sqlite')); } catch (e) {
       throw new Unavailable('Accounts need Node 22.13 or later (for its built-in SQLite); this server runs Node ' + process.version + '.');
@@ -162,5 +178,13 @@ export async function getDb() {
     return d;
   })().catch(e => { opening = null; throw e; });
   return opening;
+}
+/* a hosted database that cannot be reached is a 503 for the singer, with the reason on the server's log */
+function reachable(d) {
+  const tell = e => { if (!(e instanceof HostedDbError)) throw e; console.error('[db] ' + e.message); throw new Unavailable('Your account could not be reached. Try again in a minute.'); };
+  return {
+    exec: sql => d.exec(sql).catch(tell),
+    prepare: sql => { const s = d.prepare(sql); return { all: (...a) => s.all(...a).catch(tell), get: (...a) => s.get(...a).catch(tell), run: (...a) => s.run(...a).catch(tell) }; }
+  };
 }
 export const now = () => new Date().toISOString();

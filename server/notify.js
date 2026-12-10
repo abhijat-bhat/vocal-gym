@@ -10,7 +10,7 @@ import { connect as tcpConnect } from 'node:net';
 import { connect as tlsConnect } from 'node:tls';
 import { hostname } from 'node:os';
 
-const isProduction = () => process.env.NODE_ENV === 'production';
+export const isProduction = () => process.env.NODE_ENV === 'production' || !!process.env.VERCEL;
 const hasEmail = () => !!process.env.SMTP_URL;
 
 /* tests replace the transports; nothing else does */

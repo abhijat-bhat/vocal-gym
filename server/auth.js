@@ -43,17 +43,17 @@ export async function userOf(req) {
   const t = parseCookies(req.headers.cookie)[COOKIE];
   if (!t || t.length > 100) return null;
   const db = await getDb();
-  const row = db.prepare('SELECT u.id, u.username, u.display_name, u.daily_goal_min, u.created_at, u.pass, s.expires_at, s.token_hash FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?').get(tokenHash(t));
+  const row = await db.prepare('SELECT u.id, u.username, u.display_name, u.daily_goal_min, u.created_at, u.pass, s.expires_at, s.token_hash FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?').get(tokenHash(t));
   if (!row) return null;
-  if (row.expires_at < now()) { db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(row.token_hash); return null; }
+  if (row.expires_at < now()) { await db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(row.token_hash); return null; }
   return { id: row.id, username: row.username, displayName: row.display_name, dailyGoalMin: row.daily_goal_min, createdAt: row.created_at, tokenHash: row.token_hash, hasPassword: row.pass !== '' };
 }
 export const publicUser = u => u && { hasPassword: u.hasPassword != null ? u.hasPassword : u.pass != null ? u.pass !== '' : true, username: u.username, displayName: u.displayName != null ? u.displayName : u.display_name, dailyGoalMin: u.dailyGoalMin != null ? u.dailyGoalMin : u.daily_goal_min, createdAt: u.createdAt || u.created_at };
 
 export async function startSession(db, userId, ctx) {
   const t = randomBytes(32).toString('base64url'), exp = new Date(Date.now() + MAX_AGE * 1000).toISOString();
-  db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(now());
-  db.prepare('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)').run(tokenHash(t), userId, now(), exp);
+  await db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(now());
+  await db.prepare('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)').run(tokenHash(t), userId, now(), exp);
   ctx.cookies.push(cookie(t, MAX_AGE, ctx.secure));
 }
 
@@ -76,22 +76,22 @@ export async function register(body, ctx) {
   if (!USERNAME.test(username)) bad('A username is 3 to 32 letters, digits, dots, dashes or underscores, starting with a letter or digit.');
   checkPassword(body.password);
   const db = await getDb();
-  if (db.prepare('SELECT 1 FROM users WHERE username = ?').get(username)) bad('That username is taken.');
-  const r = db.prepare('INSERT INTO users (username, display_name, pass, created_at) VALUES (?, ?, ?, ?)').run(username, displayName, await hashPassword(body.password), now());
+  if (await db.prepare('SELECT 1 FROM users WHERE username = ?').get(username)) bad('That username is taken.');
+  const r = await db.prepare('INSERT INTO users (username, display_name, pass, created_at) VALUES (?, ?, ?, ?)').run(username, displayName, await hashPassword(body.password), now());
   await startSession(db, Number(r.lastInsertRowid), ctx);
   return { user: publicUser({ username, displayName, dailyGoalMin: 20, createdAt: now() }) };
 }
 export async function login(body, ctx) {
   const username = str(body.username, 64, 'The username').toLowerCase(), ipKey = 'ip:' + ctx.ip, uKey = 'u:' + username;
   if (hit(uKey, 5) || hit(ipKey, 20)) throw new TooMany('Too many failed logins. Wait 15 minutes and try again.');
-  const db = await getDb(), row = typeof body.password === 'string' ? db.prepare('SELECT * FROM users WHERE username = ?').get(username) : null;
+  const db = await getDb(), row = typeof body.password === 'string' ? await db.prepare('SELECT * FROM users WHERE username = ?').get(username) : null;
   if (!row || !(await verifyPassword(body.password, row.pass))) { miss(uKey); miss(ipKey); throw new Unauthorized('Wrong username or password.'); }
   fails.delete(uKey);
   await startSession(db, row.id, ctx);
   return { user: publicUser(row) };
 }
 export async function logout(body, ctx) {
-  if (ctx.user) (await getDb()).prepare('DELETE FROM sessions WHERE token_hash = ?').run(ctx.user.tokenHash);
+  if (ctx.user) await (await getDb()).prepare('DELETE FROM sessions WHERE token_hash = ?').run(ctx.user.tokenHash);
   ctx.cookies.push(cookie('', 0, ctx.secure));
   return { ok: true };
 }
@@ -102,25 +102,25 @@ export async function update(body, ctx) {
   const displayName = body.displayName != null ? str(body.displayName, 60, 'The name') || u.username : u.displayName;
   let goal = u.dailyGoalMin;
   if (body.dailyGoalMin != null) { goal = Number(body.dailyGoalMin); if (!(Number.isInteger(goal) && goal >= 5 && goal <= 600)) bad('The daily goal is 5 to 600 minutes.'); }
-  db.prepare('UPDATE users SET display_name = ?, daily_goal_min = ? WHERE id = ?').run(displayName, goal, u.id);
+  await db.prepare('UPDATE users SET display_name = ?, daily_goal_min = ? WHERE id = ?').run(displayName, goal, u.id);
   return { user: publicUser({ username: u.username, displayName, dailyGoalMin: goal, createdAt: u.createdAt }) };
 }
 export async function changePassword(body, ctx) {
-  const db = await getDb(), row = db.prepare('SELECT pass FROM users WHERE id = ?').get(ctx.user.id);
+  const db = await getDb(), row = await db.prepare('SELECT pass FROM users WHERE id = ?').get(ctx.user.id);
   // v0.10: an account that signs in by code or with Google has no password until it sets one
   if (row.pass !== '' && (typeof body.current !== 'string' || !(await verifyPassword(body.current, row.pass)))) throw new Unauthorized('The current password is wrong.');
   checkPassword(body.password);
-  db.prepare('UPDATE users SET pass = ? WHERE id = ?').run(await hashPassword(body.password), ctx.user.id);
+  await db.prepare('UPDATE users SET pass = ? WHERE id = ?').run(await hashPassword(body.password), ctx.user.id);
   // other devices are logged out; this one stays in
-  db.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?').run(ctx.user.id, ctx.user.tokenHash);
+  await db.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?').run(ctx.user.id, ctx.user.tokenHash);
   return { ok: true };
 }
 export async function deleteAccount(body, ctx) {
-  const db = await getDb(), row = db.prepare('SELECT pass FROM users WHERE id = ?').get(ctx.user.id);
+  const db = await getDb(), row = await db.prepare('SELECT pass FROM users WHERE id = ?').get(ctx.user.id);
   // v0.10: with no password to ask for, typing the username confirms it
   if (row.pass === '') { if (body.confirm !== ctx.user.username) throw new Unauthorized('Type your username to confirm.'); }
   else if (typeof body.password !== 'string' || !(await verifyPassword(body.password, row.pass))) throw new Unauthorized('The password is wrong.');
-  db.prepare('DELETE FROM users WHERE id = ?').run(ctx.user.id);   // sessions, routines and logs go with it
+  await db.prepare('DELETE FROM users WHERE id = ?').run(ctx.user.id);   // sessions, routines and logs go with it
   ctx.cookies.push(cookie('', 0, ctx.secure));
   return { ok: true, deleted: true };
 }

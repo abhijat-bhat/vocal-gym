@@ -21,6 +21,7 @@
     "listening-kit": "node scripts/listening-kit.js --out listening-kit",
     "test": "node --test test/*.test.js",
     "build": "node scripts/build.js",
+    "build:vercel": "npm run build && node scripts/build-app.js",
     "smoke": "node scripts/smoke.js",
     "e2e": "node scripts/e2e.js",
     "check": "npm run profiles && npm test && npm run build && npm run smoke"

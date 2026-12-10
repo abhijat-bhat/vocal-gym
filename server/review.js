@@ -25,24 +25,24 @@ function phrasesOf(raga) {
 
 /* every raga, with how much there is to review and how far this teacher has got */
 export async function overview(body, ctx) {
-  const db = await getDb(), mine = new Map(db.prepare('SELECT raga, COUNT(*) AS n FROM phrase_reviews WHERE user_id = ? GROUP BY raga').all(ctx.user.id).map(r => [r.raga, r.n]));
+  const db = await getDb(), mine = new Map((await db.prepare('SELECT raga, COUNT(*) AS n FROM phrase_reviews WHERE user_id = ? GROUP BY raga').all(ctx.user.id)).map(r => [r.raga, r.n]));
   return { ragas: ALL.map(r => ({ id: r.id, name: r.name, kind: r.kind, phrases: phrasesOf(r).length, reviewed: mine.get(r.id) || 0 })) };
 }
 export async function raga(body, ctx) {
   const r = ragaOf(body.raga), db = await getDb();
-  const mine = new Map(db.prepare('SELECT phrase_id, verdict, note FROM phrase_reviews WHERE user_id = ? AND raga = ?').all(ctx.user.id, r.id).map(x => [x.phrase_id, x]));
-  const all = db.prepare('SELECT phrase_id, verdict, COUNT(*) AS n FROM phrase_reviews WHERE raga = ? GROUP BY phrase_id, verdict').all(r.id);
+  const mine = new Map((await db.prepare('SELECT phrase_id, verdict, note FROM phrase_reviews WHERE user_id = ? AND raga = ?').all(ctx.user.id, r.id)).map(x => [x.phrase_id, x]));
+  const all = await db.prepare('SELECT phrase_id, verdict, COUNT(*) AS n FROM phrase_reviews WHERE raga = ? GROUP BY phrase_id, verdict').all(r.id);
   const counts = {}; all.forEach(x => { (counts[x.phrase_id] = counts[x.phrase_id] || {})[x.verdict] = x.n; });
-  const suggested = db.prepare('SELECT id, swaras, note, created_at FROM phrase_suggestions WHERE user_id = ? AND raga = ? ORDER BY id DESC').all(ctx.user.id, r.id);
+  const suggested = await db.prepare('SELECT id, swaras, note, created_at FROM phrase_suggestions WHERE user_id = ? AND raga = ? ORDER BY id DESC').all(ctx.user.id, r.id);
   return { raga: { id: r.id, name: r.name }, phrases: phrasesOf(r).map(p => Object.assign(p, { mine: mine.get(p.id) ? { verdict: mine.get(p.id).verdict, note: mine.get(p.id).note } : null, counts: counts[p.id] || {} })), suggested };
 }
 /* body { raga, phrase, verdict, note }; a verdict of null takes this teacher's back */
 export async function verdict(body, ctx) {
   const r = ragaOf(body.raga), db = await getDb(), ph = phrasesOf(r).find(p => p.id === body.phrase);
   if (!ph) bad('That is not a phrase of ' + r.name + '.');
-  if (body.verdict == null) { db.prepare('DELETE FROM phrase_reviews WHERE user_id = ? AND raga = ? AND phrase_id = ?').run(ctx.user.id, r.id, ph.id); return { ok: true }; }
+  if (body.verdict == null) { await db.prepare('DELETE FROM phrase_reviews WHERE user_id = ? AND raga = ? AND phrase_id = ?').run(ctx.user.id, r.id, ph.id); return { ok: true }; }
   if (!VERDICTS.has(body.verdict)) bad('Choose one of the verdicts.');
-  db.prepare('INSERT INTO phrase_reviews (user_id, raga, phrase_id, swaras, verdict, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, raga, phrase_id) DO UPDATE SET verdict = excluded.verdict, note = excluded.note, swaras = excluded.swaras, created_at = excluded.created_at')
+  await db.prepare('INSERT INTO phrase_reviews (user_id, raga, phrase_id, swaras, verdict, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id, raga, phrase_id) DO UPDATE SET verdict = excluded.verdict, note = excluded.note, swaras = excluded.swaras, created_at = excluded.created_at')
     .run(ctx.user.id, r.id, ph.id, ph.swaras, body.verdict, text(body.note, 400), now());
   return { ok: true };
 }
@@ -54,11 +54,11 @@ export async function suggest(body, ctx) {
   if (c.error) bad(/^bad token/.test(c.error) ? c.error.replace(/^bad token "(.*)"$/, '“$1” is not a swara. Use S R G M P D N, with an apostrophe or a dot for the octave, and a comma to hold.') : c.error.charAt(0).toUpperCase() + c.error.slice(1) + '.');
   if (c.pitches.length < 2) bad('A phrase needs at least two swaras.');
   const db = await getDb();
-  db.prepare('INSERT INTO phrase_suggestions (user_id, raga, swaras, note, created_at) VALUES (?, ?, ?, ?, ?)').run(ctx.user.id, r.id, swaras, text(body.note, 400), now());
+  await db.prepare('INSERT INTO phrase_suggestions (user_id, raga, swaras, note, created_at) VALUES (?, ?, ?, ?, ?)').run(ctx.user.id, r.id, swaras, text(body.note, 400), now());
   return { ok: true, pitches: c.pitches, keepsRules: c.directionRuleOk, anya: c.anyaSwaras };
 }
 export async function unsuggest(body, ctx) {
   const db = await getDb();
-  db.prepare('DELETE FROM phrase_suggestions WHERE id = ? AND user_id = ?').run(Number(body.id), ctx.user.id);
+  await db.prepare('DELETE FROM phrase_suggestions WHERE id = ? AND user_id = ?').run(Number(body.id), ctx.user.id);
   return { ok: true };
 }

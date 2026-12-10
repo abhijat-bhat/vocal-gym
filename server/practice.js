@@ -56,57 +56,57 @@ const rowRoutine = r => ({ id: r.id, name: r.name, items: JSON.parse(r.items), b
 const SHARE = /^[a-z0-9]{10}$/;
 const shareCode = () => randomBytes(10).toString('base64').replace(/[^a-zA-Z0-9]/g, '').toLowerCase().padEnd(10, 'x').slice(0, 10);
 export async function shareRoutine(body, ctx) {
-  const db = await getDb(), id = Number(body.id), r = db.prepare('SELECT * FROM routines WHERE id = ? AND user_id = ?').get(id, ctx.user.id);
+  const db = await getDb(), id = Number(body.id), r = await db.prepare('SELECT * FROM routines WHERE id = ? AND user_id = ?').get(id, ctx.user.id);
   if (!r) bad('That is not one of your routines.');
-  const had = db.prepare('SELECT code, taken FROM routine_shares WHERE user_id = ? AND routine_id = ?').get(ctx.user.id, id);
+  const had = await db.prepare('SELECT code, taken FROM routine_shares WHERE user_id = ? AND routine_id = ?').get(ctx.user.id, id);
   const code = had ? had.code : shareCode();
   // sharing again sends the routine as it is now, on the same link
-  db.prepare('INSERT INTO routine_shares (code, user_id, routine_id, name, items, taken, created_at) VALUES (?, ?, ?, ?, ?, 0, ?) ON CONFLICT(user_id, routine_id) DO UPDATE SET name = excluded.name, items = excluded.items').run(code, ctx.user.id, id, r.name, r.items, now());
+  await db.prepare('INSERT INTO routine_shares (code, user_id, routine_id, name, items, taken, created_at) VALUES (?, ?, ?, ?, ?, 0, ?) ON CONFLICT(user_id, routine_id) DO UPDATE SET name = excluded.name, items = excluded.items').run(code, ctx.user.id, id, r.name, r.items, now());
   return { code, taken: had ? had.taken : 0 };
 }
-function sharedRow(db, code) {
+async function sharedRow(db, code) {
   if (typeof code !== 'string' || !SHARE.test(code)) bad('That link is not complete. Ask for it again.');
-  const s = db.prepare('SELECT s.*, u.display_name AS teacher FROM routine_shares s JOIN users u ON u.id = s.user_id WHERE s.code = ?').get(code);
+  const s = await db.prepare('SELECT s.*, u.display_name AS teacher FROM routine_shares s JOIN users u ON u.id = s.user_id WHERE s.code = ?').get(code);
   return s || bad('That routine is no longer shared. Ask for a new link.');
 }
 export async function sharedRoutine(body) {
-  const db = await getDb(), s = sharedRow(db, body.code);
+  const db = await getDb(), s = await sharedRow(db, body.code);
   return { code: s.code, name: s.name, items: JSON.parse(s.items), from: s.teacher };
 }
 export async function takeRoutine(body, ctx) {
-  const db = await getDb(), s = sharedRow(db, body.code);
+  const db = await getDb(), s = await sharedRow(db, body.code);
   if (s.user_id === ctx.user.id) bad('This is your own routine.');
   const name = (s.name + ', from ' + s.teacher).slice(0, 60);
-  const dup = db.prepare('SELECT id FROM routines WHERE user_id = ? AND name = ?').get(ctx.user.id, name);
+  const dup = await db.prepare('SELECT id FROM routines WHERE user_id = ? AND name = ?').get(ctx.user.id, name);
   if (dup) return { id: dup.id, added: false };
-  const t = now(), r = db.prepare('INSERT INTO routines (user_id, name, items, created_at, updated_at) VALUES (?, ?, ?, ?, ?)').run(ctx.user.id, name, s.items, t, t);
-  db.prepare('UPDATE routine_shares SET taken = taken + 1 WHERE code = ?').run(s.code);
+  const t = now(), r = await db.prepare('INSERT INTO routines (user_id, name, items, created_at, updated_at) VALUES (?, ?, ?, ?, ?)').run(ctx.user.id, name, s.items, t, t);
+  await db.prepare('UPDATE routine_shares SET taken = taken + 1 WHERE code = ?').run(s.code);
   return { id: Number(r.lastInsertRowid), added: true };
 }
 export async function myShares(body, ctx) {
   const db = await getDb();
-  return { shares: db.prepare('SELECT routine_id AS routineId, code, taken FROM routine_shares WHERE user_id = ?').all(ctx.user.id) };
+  return { shares: await db.prepare('SELECT routine_id AS routineId, code, taken FROM routine_shares WHERE user_id = ?').all(ctx.user.id) };
 }
 
 /* ---- routines ---- */
 export async function routines(body, ctx) {
   const db = await getDb();
-  const own = db.prepare('SELECT * FROM routines WHERE user_id = ? ORDER BY updated_at DESC').all(ctx.user.id).map(rowRoutine);
+  const own = (await db.prepare('SELECT * FROM routines WHERE user_id = ? ORDER BY updated_at DESC').all(ctx.user.id)).map(rowRoutine);
   return { routines: own, starters: STARTERS, kinds: KINDS };
 }
 export async function saveRoutine(body, ctx) {
   const db = await getDb(), name = str(body.name, 60, 'The name') || bad('Give the routine a name.'), items = cleanItems(body.items), t = now();
   if (body.id != null) {
-    const r = db.prepare('UPDATE routines SET name = ?, items = ?, updated_at = ? WHERE id = ? AND user_id = ?').run(name, JSON.stringify(items), t, Number(body.id), ctx.user.id);
+    const r = await db.prepare('UPDATE routines SET name = ?, items = ?, updated_at = ? WHERE id = ? AND user_id = ?').run(name, JSON.stringify(items), t, Number(body.id), ctx.user.id);
     if (!r.changes) bad('No such routine.');
-    return { routine: rowRoutine(db.prepare('SELECT * FROM routines WHERE id = ?').get(Number(body.id))) };
+    return { routine: rowRoutine(await db.prepare('SELECT * FROM routines WHERE id = ?').get(Number(body.id))) };
   }
-  if (db.prepare('SELECT COUNT(*) AS n FROM routines WHERE user_id = ?').get(ctx.user.id).n >= 50) bad('You can keep up to 50 routines.');
-  const r = db.prepare('INSERT INTO routines (user_id, name, items, created_at, updated_at) VALUES (?, ?, ?, ?, ?)').run(ctx.user.id, name, JSON.stringify(items), t, t);
-  return { routine: rowRoutine(db.prepare('SELECT * FROM routines WHERE id = ?').get(Number(r.lastInsertRowid))) };
+  if ((await db.prepare('SELECT COUNT(*) AS n FROM routines WHERE user_id = ?').get(ctx.user.id)).n >= 50) bad('You can keep up to 50 routines.');
+  const r = await db.prepare('INSERT INTO routines (user_id, name, items, created_at, updated_at) VALUES (?, ?, ?, ?, ?)').run(ctx.user.id, name, JSON.stringify(items), t, t);
+  return { routine: rowRoutine(await db.prepare('SELECT * FROM routines WHERE id = ?').get(Number(r.lastInsertRowid))) };
 }
 export async function deleteRoutine(body, ctx) {
-  const r = (await getDb()).prepare('DELETE FROM routines WHERE id = ? AND user_id = ?').run(Number(body.id), ctx.user.id);
+  const r = await (await getDb()).prepare('DELETE FROM routines WHERE id = ? AND user_id = ?').run(Number(body.id), ctx.user.id);
   if (!r.changes) bad('No such routine.');
   return { ok: true };
 }
@@ -135,20 +135,20 @@ export async function saveLog(body, ctx) {
   const notes = str(body.notes, 1000, 'The notes'), routineName = str(body.routineName, 60, 'The routine’s name') || 'Practice';
   const routineId = Number.isInteger(Number(body.routineId)) ? Number(body.routineId) : null;
   const db = await getDb();
-  const r = db.prepare('INSERT OR IGNORE INTO logs (user_id, client_id, routine_id, routine_name, local_date, started_at, ended_at, seconds, items, rating, notes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+  const r = await db.prepare('INSERT OR IGNORE INTO logs (user_id, client_id, routine_id, routine_name, local_date, started_at, ended_at, seconds, items, rating, notes, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .run(ctx.user.id, clientId, routineId, routineName, localDate, startedAt, endedAt, seconds, JSON.stringify(items), rating, notes, now());
-  const row = db.prepare('SELECT * FROM logs WHERE user_id = ? AND client_id = ?').get(ctx.user.id, clientId);
+  const row = await db.prepare('SELECT * FROM logs WHERE user_id = ? AND client_id = ?').get(ctx.user.id, clientId);
   return { log: rowLog(row), duplicate: !r.changes };
 }
 export async function logs(body, ctx) {
   const limit = Math.max(1, Math.min(100, Number(body.limit) || 20)), before = Number(body.before) || null;
   const db = await getDb();
-  const rows = before ? db.prepare('SELECT * FROM logs WHERE user_id = ? AND id < ? ORDER BY id DESC LIMIT ?').all(ctx.user.id, before, limit)
-    : db.prepare('SELECT * FROM logs WHERE user_id = ? ORDER BY id DESC LIMIT ?').all(ctx.user.id, limit);
+  const rows = before ? await db.prepare('SELECT * FROM logs WHERE user_id = ? AND id < ? ORDER BY id DESC LIMIT ?').all(ctx.user.id, before, limit)
+    : await db.prepare('SELECT * FROM logs WHERE user_id = ? ORDER BY id DESC LIMIT ?').all(ctx.user.id, limit);
   return { logs: rows.map(rowLog) };
 }
 export async function deleteLog(body, ctx) {
-  const r = (await getDb()).prepare('DELETE FROM logs WHERE id = ? AND user_id = ?').run(Number(body.id), ctx.user.id);
+  const r = await (await getDb()).prepare('DELETE FROM logs WHERE id = ? AND user_id = ?').run(Number(body.id), ctx.user.id);
   if (!r.changes) bad('No such log.');
   return { ok: true };
 }
@@ -168,10 +168,10 @@ export async function summary(body, ctx) {
   const today = String(body.today || '');
   if (!validDate(today)) bad('Give today, the date where you are (YYYY-MM-DD).');
   const db = await getDb(), id = ctx.user.id;
-  const perDay = db.prepare('SELECT local_date AS d, SUM(seconds) AS s, COUNT(*) AS n FROM logs WHERE user_id = ? GROUP BY local_date').all(id);
+  const perDay = await db.prepare('SELECT local_date AS d, SUM(seconds) AS s, COUNT(*) AS n FROM logs WHERE user_id = ? GROUP BY local_date').all(id);
   const by = new Map(perDay.map(r => [r.d, r]));
   const week = Array.from({ length: 7 }, (_, k) => { const d = addDays(today, k - 6), r = by.get(d); return { date: d, minutes: r ? Math.round(r.s / 60) : 0, sessions: r ? r.n : 0 }; });
-  const tot = db.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(seconds), 0) AS s FROM logs WHERE user_id = ?').get(id);
+  const tot = await db.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(seconds), 0) AS s FROM logs WHERE user_id = ?').get(id);
   const todayMin = week[6].minutes, goal = ctx.user.dailyGoalMin;
   return {
     today, goal, todayMinutes: todayMin, goalMet: todayMin >= goal,

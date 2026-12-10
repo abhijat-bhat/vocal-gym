@@ -8,6 +8,7 @@ Vocal Gym is a Carnatic practice system. This repository holds its rule-based co
 - `npm run smoke`: loads the built pages in jsdom and drives every control.
 - `npm run check`: `npm run profiles`, the tests, the build and the smoke test.
 - `npm start`: the web app at http://localhost:3000 (accounts in `var/vocal-gym.db`; Node 22.13+). `npm run e2e`: drives the app in headless Chrome or Edge.
+- `npm run build:vercel`: the web app as plain files in `public/` (not committed), as `vercel.json` deploys it, with the API in `api/index.js`. A new folder the pages load from must be added to `scripts/build-app.js` as well as `server/app.js`. Await every database statement: on Vercel the database is hosted (`server/hosted-db.js`).
 - `node scripts/make-icons.js`: redraws the app's install icons from the logo.
 - `node scripts/import-repertoire.js`: re-imports the repertoire from carnaticnotations.blogspot.com into `data/repertoire/` (`--save-feed f.json`, then `--cache f.json` to re-run offline; `--report` lists the lines off the cycle). Edit the importer, never the generated JSON.
 - `node scripts/lessons.js --report`: how each lesson from the book in `data/lessons/` compares with the other version, and which notation is used. `python scripts/lessons-extract.py <folder with the PDF> [--lib dir]` re-reads the book (needs pymupdf and numpy; nothing else does).
