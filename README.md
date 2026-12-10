@@ -135,6 +135,7 @@ vocal-gym/
 ├── CHANGELOG.md                 what changed between versions
 ├── package.json                 scripts: profiles, test, build, smoke, check; bin: vocal-gym
 ├── package-lock.json            exact versions of the dependencies (the server's Claude SDK, two dev tools)
+├── vercel.json                  Vercel settings: build the static pages and serve site/
 ├── bin/vocal-gym.js             command line entry point
 ├── src/
 │   ├── engine/                  the constraint engine (pure ES modules, no dependencies)
@@ -1428,7 +1429,7 @@ The research plan covers: verdict, novelty assessment, the engine, Modules A to 
 
 The build refuses unresolved includes and a bundle containing `</script`. **Edit `web/` and `src/`, never `site/`**, then run `npm run build`.
 
-**Publishing.** Any static host works (GitHub Pages pointed at `site/`, Netlify, an S3 bucket). The pages also work opened from disk.
+**Publishing.** Any static host works (GitHub Pages pointed at `site/`, Netlify, an S3 bucket). The pages also work opened from disk. On Vercel, `vercel.json` runs `npm run build` and serves `site/`. This publishes the static pages only: the web app below needs a Node host that stays running and has a disk that lasts, for its SQLite file.
 
 ---
 
