@@ -453,7 +453,7 @@ Saraga-Carnatic-Melody-Synth [D2], 60 excerpts of 30 s from its five test artist
 | mixture | RMVPE | 92.5% | 88.0% | 5.4 c | 76.4 c | 1.8% | 8.0 c | 0.068 s |
 | mixture | YIN (the app's) | 59.8% | 51.8% | 175 c | 1622 c | 35.9% | 84.5 c | 0.037 s |
 
-(PESTO and CREPE tiny in the clean and mixture conditions, and SwiftF0 in the mixture, are in `out/pitch_bench.json`; they sit between RMVPE and YIN.)
+(PESTO and CREPE tiny in the clean and mixture conditions, and SwiftF0 in the mixture, are in `out/pitch_bench.json`. In the clean condition they hold up with the drone, unlike YIN: PESTO 97.8% within 50 cents (held notes: median 7.9 c, none over 35 cents), CREPE tiny 91.4% (4.4 c, 0.3%). In the mixture they sit between RMVPE and YIN: PESTO 86.2%, CREPE tiny 83.5%, SwiftF0 86.4% within 50 cents, with 4–6% of held notes over 35 cents.)
 
 - **With the drone in earphones, YIN is as good as the neural trackers on held notes**, which are what the rules judge: median error 1.7 cents and none beyond the 35-cent margin. It follows fast gamaka less closely (12 cents against RMVPE's 2.6), which matters only for the learned model.
 - **With the drone in the microphone, YIN fails**: a fifth of held notes are off by more than 35 cents, and 4.6% of all frames by an octave. A tracker that assumes one periodic source cannot ignore a tanpura 10 dB down.
